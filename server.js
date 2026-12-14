@@ -6,7 +6,7 @@ const path = require('path');
 const PORT = parseInt(process.env.PORT || '3000');
 const JF = process.env.JF_BASE || 'http://192.168.50.202:8096';
 const JELLYFIN_API_KEY = (()=>{ try { return JSON.parse(require("fs").readFileSync("/jf/jellyfin.json","utf8")).api_key; } catch(e) { return process.env.JELLYFIN_API_KEY; } })();
-const USER = process.env.JF_USER;
+const USER = process.env.JELLYFIN_USER;
 const TMDB = process.env.TMDB_KEY;
 const TMDB_API = process.env.TMDB_BASE || 'https://api.themoviedb.org';
 const COUNT = parseInt(process.env.COUNT || '3');          // antal backdrops per titel
@@ -22,7 +22,7 @@ const WARM = process.env.WARM !== '0';                      // förladda alla bi
 const BIG = 1280, SMALL = 200;
 fs.mkdirSync(CACHE, { recursive: true });
 
-for (const [k, v] of Object.entries({ JELLYFIN_API_KEY, JF_USER: USER, TMDB_KEY: TMDB })) {
+for (const [k, v] of Object.entries({ JELLYFIN_API_KEY, JELLYFIN_USER: USER, TMDB_KEY: TMDB })) {
   if (!v) { console.error('Saknar miljövariabel ' + k); process.exit(1); }
 }
 
