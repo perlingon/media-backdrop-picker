@@ -1,6 +1,9 @@
 name: Plugin
 
-# Builds the Jellyfin plugin and keeps the zip as a workflow artifact.
+# Builds the Jellyfin plugin. On main, a new version in jellyfin-plugin/VERSION is published as a
+# GitHub release (tag plugin-v<version>) with the zip and a Jellyfin repository manifest, so that
+# Jellyfin can install and update the plugin from
+#   https://github.com/perlingon/media-backdrop-picker/releases/latest/download/manifest.json
 
 on:
   push:
@@ -13,6 +16,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -24,3 +29,25 @@ jobs:
         with:
           name: BackdropPicker
           path: jellyfin-plugin/dist/*.zip
+
+      - name: Release new version
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          version=$(cat jellyfin-plugin/VERSION)
+          tag="plugin-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag already released; bump jellyfin-plugin/VERSION to publish a new one."
+            exit 0
+          fi
+          # Earlier versions come from the current manifest, if there is one.
+          gh release download --pattern manifest.json --dir jellyfin-plugin/dist/old 2>/dev/null || true
+          python3 jellyfin-plugin/manifest.py \
+            --zip "jellyfin-plugin/dist/BackdropPicker_$version.zip" \
+            --url "https://github.com/${{ github.repository }}/releases/download/$tag/BackdropPicker_$version.zip" \
+            --old jellyfin-plugin/dist/old/manifest.json \
+            --out jellyfin-plugin/dist/manifest.json
+          gh release create "$tag" --title "Backdrop Picker $version" --notes-file jellyfin-plugin/dist/changelog.txt --latest \
+            "jellyfin-plugin/dist/BackdropPicker_$version.zip" jellyfin-plugin/dist/manifest.json
