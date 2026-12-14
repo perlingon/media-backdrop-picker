@@ -1,0 +1,50 @@
+# /plugin/* – yta för Jellyfin-pluginen
+
+Alla anrop kräver headern `X-Picker-Key` med samma värde som miljövariabeln `PICKER_KEY`.
+Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:t är oförändrade.
+
+| Anrop | Svar |
+|---|---|
+| `GET /plugin/health` | `{ ok, api, server: {ok, version}, matcher: {ok}, titles, job }` |
+| `GET /plugin/backdrops/:itemId?count=N` | Väljarens N backdrops i ordning (se nedan) |
+| `GET /plugin/images/:itemId?type=Primary` | Säsongsposter som reserv (bara säsonger) |
+| `POST /plugin/check/:itemId` | 202; kontrollerar backdrop 0 mot sparat val i bakgrunden. `?wait` väntar på svaret, `?dry` ändrar inget |
+| `GET /plugin/check/:itemId` | Senaste kontrollens resultat |
+
+## /plugin/backdrops
+
+```json
+{ "itemId": "…", "kind": "movie|series|season", "type": "Backdrop", "count": 3, "limit": null,
+  "source": "state|state+ranked|season|none|unknown",
+  "images": [ { "url": "https://…", "path": "/x.jpg", "rank": 0, "width": 3840, "height": 2160, "provider": "TheMovieDb" } ] }
+```
+
+- Utan `count` används bibliotekets backdrop-gräns för objektets typ (`limit`), annars `COUNT`.
+- Film/serie: sparade val (`textless-backdrops-state.json`) först, sedan resten av den sparade
+  rangordningen (`ranked-backdrops.json`, skrivs vid varje tillämpning). Inga matcher-anrop.
+- `unknown`: väljaren har inget val än (ny titel). Tom lista, så att nästa provider tar över.
+- Säsong: bilden som säsongsfyllningen valt (`season-backdrops.json`), annars tom.
+- Första bilden i full storlek (`FIRST_SIZE`), övriga `EXTRA_SIZE`.
+
+## /plugin/images?type=Primary (säsong)
+
+Tom lista om TMDB har en säsongsposter (då vinner TMDB). Annars TVDB:s säsongsposter, annars seriens poster.
+Svaret cachas 12 timmar per säsong.
+
+## Kontroll (`/plugin/check`)
+
+Som `backdrop-watchdog.js` för en titel: jämför backdrop 0 med sparat val via matcherns `/dupes`
+och delar "redan kontrollerad"-filen `backdrop-watchdog.json`. Vid avvikelse tillämpas valet igen,
+utom för titlar som markerats klara utan override.
+
+## Adaptern
+
+All kontakt med mediaservern går via `adapters/` (`MediaServerAdapter`, se `adapters/adapter.js`).
+`MEDIA_SERVER=jellyfin` är standard och enda implementationen än så länge.
+
+## Nya miljövariabler
+
+- `PICKER_KEY` – delad nyckel (krävs för `/plugin/*`)
+- `MEDIA_SERVER` – `jellyfin` (standard)
+- `RANKED_MAX` – hur många rangordnade bilder som sparas per titel (30)
+- `DEVICE_NAME` – enhetsnamn i Jellyfins auth-header (`picker`)

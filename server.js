@@ -13,6 +13,7 @@ const COUNT = parseInt(process.env.COUNT || '3');          // antal backdrops pe
 const FIRST_SIZE = process.env.FIRST_SIZE || 'original';   // storlek på första backdropen
 const EXTRA_SIZE = process.env.EXTRA_SIZE || 'w1280';      // storlek på övriga
 const DIR = process.env.DATA_DIR || '/w';
+const PICKER_KEY = process.env.PICKER_KEY || '';           // delad nyckel för /plugin/* (header X-Picker-Key)
 const STATE = path.join(DIR, 'textless-backdrops-state.json');
 const OVRF = path.join(DIR, 'overrides.json');
 const REVF = path.join(DIR, 'reviewed.json');             // titlar du markerat som klara
@@ -25,7 +26,8 @@ for (const [k, v] of Object.entries({ JF_TOKEN, JF_USER: USER, TMDB_KEY: TMDB })
   if (!v) { console.error('Saknar miljövariabel ' + k); process.exit(1); }
 }
 
-const H = { Authorization: `MediaBrowser Client="backdrop-picker", Device="ronja", DeviceId="backdrop-picker", Version="1.0", Token="${JF_TOKEN}"` };
+const media = require('./adapters/adapter').createAdapter(process.env.MEDIA_SERVER || 'jellyfin',
+  { base: JF, token: JF_TOKEN, user: USER, client: 'backdrop-picker', device: process.env.DEVICE_NAME || 'picker' });
 const BEARER = TMDB.startsWith('eyJ');
 const load = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
 const save = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2));
@@ -46,14 +48,8 @@ async function tmdbImages(type, id, langs) {
   return data;
 }
 
-// ---------- Jellyfin ----------
-async function jf(p, opts = {}) {
-  const r = await fetch(JF + p, { ...opts, headers: { ...H, ...(opts.headers || {}) } });
-  if (!r.ok) throw new Error(`Jellyfin ${r.status} (${p.split('?')[0]})`);
-  return r;
-}
-const backdropsOf = async id => (await (await jf(`/Items/${id}/Images`)).json())
-  .filter(i => i.ImageType === 'Backdrop').map(i => ({ index: i.ImageIndex ?? 0, tag: i.ImageTag || '' })).sort((a, b) => a.index - b.index);
+// ---------- Mediaserver (allt går via adaptern) ----------
+const backdropsOf = async id => (await media.getImages(id, 'Backdrop')).map(i => ({ index: i.index, tag: i.tag }));
 const backdropCount = async id => (await backdropsOf(id)).length;
 
 // ---------- Bildcache ----------
@@ -61,7 +57,7 @@ const cacheFile = (id, idx, tag, w) => path.join(CACHE, `${id}_${idx}_${tag}_${w
 async function getThumb(id, idx, tag, w) {
   const f = tag && cacheFile(id, idx, tag, w);
   if (f && fs.existsSync(f)) return fs.readFileSync(f);
-  const r = await fetch(`${JF}/Items/${id}/Images/Backdrop/${idx}?maxWidth=${w}&quality=80${tag ? `&tag=${tag}` : ''}`);
+  const r = await fetch(media.imageUrl(id, 'Backdrop', idx, { maxWidth: w, quality: 80, tag }));
   if (!r.ok) return null;
   const buf = Buffer.from(await r.arrayBuffer());
   if (f) fs.writeFileSync(f, buf);
@@ -89,15 +85,15 @@ async function runWarm() {
   warm.running = false; warm.finished = Date.now();
   console.log(`Förladdning klar: ${warm.done}/${warm.total}`);
 }
-const delBackdrop = (id, i) => jf(`/Items/${id}/Images/Backdrop/${i}`, { method: 'DELETE' });
-const download = (id, p, size) => jf(`/Items/${id}/RemoteImages/Download?type=Backdrop&imageUrl=${encodeURIComponent(tmdbImg(p, size))}`, { method: 'POST' });
-const moveToFirst = (id, i) => i > 0 ? jf(`/Items/${id}/Images/Backdrop/${i}/Index?newIndex=0`, { method: 'POST' }) : null;
+const delBackdrop = (id, i) => media.deleteImage(id, 'Backdrop', i);
+const download = (id, p, size) => media.addImageFromUrl(id, 'Backdrop', tmdbImg(p, size));
+const moveToFirst = (id, i) => i > 0 ? media.moveImage(id, 'Backdrop', i, 0) : null;
 
 let itemsCache = null, itemsAt = 0;
 async function getItems(force) {
   if (!force && itemsCache && Date.now() - itemsAt < 10 * 60e3) return itemsCache;
-  const j = await (await jf(`/Items?userId=${USER}&includeItemTypes=Movie,Series&recursive=true&fields=ProviderIds&sortBy=SortName`)).json();
-  itemsCache = j.Items.map(i => ({ id: i.Id, name: i.Name, year: i.ProductionYear || null, type: i.Type, tmdb: i.ProviderIds?.Tmdb || null }));
+  itemsCache = (await media.listItems({ kinds: ['movie', 'series'] }))
+    .map(i => ({ id: i.id, name: i.name, year: i.year, type: i.type, tmdb: i.providerIds.tmdb || null }));
   itemsAt = Date.now();
   return itemsCache;
 }
@@ -112,7 +108,7 @@ function needsWork(it, state, ovr, rev = load(REVF)) {
   return false;
 }
 
-const bdLang = i => i.ProviderName === 'TheTVDB' ? null : (i.Language || null);
+const bdLang = i => i.provider === 'TheTVDB' ? null : (i.language || null);
 const TEXT_MIN = parseFloat(process.env.TEXT_MIN || '0.03');
 const textCache = new Map();
 async function textAreas(urls) {
@@ -146,11 +142,11 @@ async function extraBackdrops(it) {
   if (hit && Date.now() - hit.at < 30 * 60e3) return hit.list;
   let list = [];
   try {
-    const r = await (await jf(`/Items/${it.id}/RemoteImages?type=Backdrop&includeAllLanguages=true`)).json();
-    list = (r.Images || []).filter(i => i.Url && i.ProviderName !== 'TheMovieDb').map(i => ({
-      file_path: i.Url, iso_639_1: bdLang(i), _rawLang: i.Language || null, vote_count: i.VoteCount || 0, vote_average: i.CommunityRating || 0,
-      width: i.Width || 0, height: i.Height || 0, provider: i.ProviderName,
-      thumb: i.ThumbnailUrl || (i.Url.includes('/fanart/') ? i.Url.replace('/fanart/', '/preview/') : null) }));
+    const r = media.remoteImages ? await media.remoteImages(it.id, 'Backdrop') : [];
+    list = r.filter(i => i.provider !== 'TheMovieDb').map(i => ({
+      file_path: i.url, iso_639_1: bdLang(i), _rawLang: i.language || null, vote_count: i.votes, vote_average: i.rating,
+      width: i.width, height: i.height, provider: i.provider,
+      thumb: i.thumb || (i.url.includes('/fanart/') ? i.url.replace('/fanart/', '/preview/') : null) }));
   } catch (e) { console.error('extra backdrops', it.name, e.message); }
   await fixTvdbLang(list, 'file_path', 'iso_639_1');
   extraCache.set(it.id, { at: Date.now(), list });
@@ -158,8 +154,11 @@ async function extraBackdrops(it) {
 }
 const withExtras = (d, extra) => ({ ...d, backdrops: [...(d.backdrops || []), ...extra] });
 
-// Önskad lista: [override, ...bästa textlösa], max COUNT
-async function wantedPaths(it) {
+// Önskad lista: [override, ...bästa textlösa], max count (standard COUNT).
+// Hela den rangordnade listan sparas också, så att /plugin/backdrops kan svara med fler bilder utan matcher-anrop.
+const RANKEDF = path.join(DIR, 'ranked-backdrops.json');
+const RANKED_MAX = parseInt(process.env.RANKED_MAX || '30');
+async function wantedPaths(it, count = COUNT) {
   const ov = overrideFor(it, load(OVRF));
   const extra = await Promise.race([extraBackdrops(it), sleep(20000).then(() => [])]);
   const data = withExtras(await tmdbImages(tmdbType(it), it.tmdb, 'null'), extra.filter(x => x.iso_639_1 === null));
@@ -209,12 +208,16 @@ async function wantedPaths(it) {
       const seen = new Set(); paths = paths.filter(p => { const k = g[p] ?? p; if (seen.has(k)) return false; seen.add(k); return true; });
     }
   } catch (e) { console.error('dupes', e.message); }
-  return paths.slice(0, COUNT);
+  const size = Object.fromEntries((data.backdrops || []).map(b => [b.file_path, [b.width || null, b.height || null]]));
+  const ranked = load(RANKEDF);
+  ranked[it.id] = { at: Date.now(), list: paths.slice(0, RANKED_MAX).map(p => ({ path: p, w: (size[p] || [])[0] || null, h: (size[p] || [])[1] || null })) };
+  save(RANKEDF, ranked);
+  return paths.slice(0, count);
 }
 
 // Full ersättning: ta bort alla, ladda första i full storlek, övriga mindre och parallellt
-async function fullApply(it) {
-  const paths = await wantedPaths(it);
+async function fullApply(it, count = COUNT) {
+  const paths = await wantedPaths(it, count);
   if (!paths.length) { setState(it.id, 'none'); return { status: 'none' }; }
   const n = await backdropCount(it.id);
   for (let i = n - 1; i >= 0; i--) await delBackdrop(it.id, i);
@@ -297,9 +300,8 @@ async function runBatch() {
 
 // ---------- Säsonger ----------
 async function seasonsOf(seriesId) {
-  const r = await (await jf(`/Shows/${seriesId}/Seasons?userId=${USER}&fields=BackdropImageTags`)).json();
-  return (r.Items || []).map(x => ({ id: x.Id, name: x.Name, index: x.IndexNumber ?? 0,
-    backdrops: (x.BackdropImageTags || []).length, tag: (x.BackdropImageTags || [])[0] || '', poster: (x.ImageTags || {}).Primary || '' }))
+  return (await media.listItems({ seriesId })).map(x => ({ id: x.id, name: x.name, index: x.index ?? 0,
+    backdrops: x.backdropTags.length, tag: x.backdropTags[0] || '', poster: x.imageTags.Primary || '' }))
     .sort((a, b) => a.index - b.index);
 }
 async function tmdbGet(p) {
@@ -322,12 +324,13 @@ async function fanartTv(tvdb) {
   return data;
 }
 async function seasonInfo(seasonId) {
-  const se = await (await jf(`/Users/${USER}/Items/${seasonId}`)).json();
-  const sr = await (await jf(`/Users/${USER}/Items/${se.SeriesId}`)).json();
-  const ids = sr.ProviderIds || {};
-  const pt = (se.ImageTags || {}).Primary;
-  return { n: se.IndexNumber ?? 0, seriesId: se.SeriesId, tmdb: ids.Tmdb || null, tvdb: ids.Tvdb || null,
-    poster: pt ? `${JF}/Items/${seasonId}/Images/Primary?maxHeight=800&tag=${pt}` : null };
+  const se = await media.getItem(seasonId);
+  if (!se) throw new Error('säsongen finns inte');
+  const sr = await media.getItem(se.seriesId);
+  const ids = (sr && sr.providerIds) || {};
+  const pt = se.imageTags.Primary;
+  return { n: se.index ?? 0, seriesId: se.seriesId, tmdb: ids.tmdb || null, tvdb: ids.tvdb || null,
+    poster: pt ? media.imageUrl(seasonId, 'Primary', 0, { maxHeight: 800, tag: pt }) : null };
 }
 const MATCHER = process.env.MATCHER_URL || 'http://192.168.50.202:3011';
 const secs = t0 => ((Date.now() - t0) / 1000).toFixed(1) + ' s';
@@ -431,7 +434,7 @@ async function seasonalMatches(it) {
   await pool(seasons, MATCH_PAR, async (se, k) => {
     try {
       const r = await fetch(MATCHER + '/match', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ poster: `${JF}/Items/${se.id}/Images/Primary?maxHeight=800&tag=${se.poster}`, candidates: urls }),
+        body: JSON.stringify({ poster: media.imageUrl(se.id, 'Primary', 0, { maxHeight: 800, tag: se.poster }), candidates: urls }),
         signal: AbortSignal.timeout(600000) });
       if (!r.ok) throw new Error('matcher ' + r.status);
       const { scores } = await r.json();
@@ -647,9 +650,9 @@ async function seasonCandidates(seasonId) {
   } catch (e) { console.error('fanart', e.message); }
   for (const [id, group] of [[seasonId, 'season'], [info.seriesId, 'series']]) {
     try {
-      const r = await (await jf(`/Items/${id}/RemoteImages?type=Backdrop&includeAllLanguages=true`)).json();
-      (r.Images || []).map(i => ({ url: i.Url, thumb: i.ThumbnailUrl || '', provider: i.ProviderName, lang: bdLang(i), _rawLang: i.Language || null,
-        w: i.Width || 0, h: i.Height || 0, votes: i.VoteCount || 0, group }))
+      const r = media.remoteImages ? await media.remoteImages(id, 'Backdrop') : [];
+      r.map(i => ({ url: i.url, thumb: i.thumb, provider: i.provider, lang: bdLang(i), _rawLang: i.language,
+        w: i.width, h: i.height, votes: i.votes, group }))
         .sort((x, y) => ((x.lang ? 1 : 0) - (y.lang ? 1 : 0)) || (y.votes - x.votes) || (y.w - x.w))
         .forEach(add);
     } catch (e) { console.error('remote images', e.message); }
@@ -679,9 +682,9 @@ async function posterCandidates(seasonId) {
       .sort((a, b) => (lr(a.lang) - lr(b.lang)) || (b.votes - a.votes)).forEach(add);
   } catch (e) { console.error('fanart posters', e.message); }
   try {
-    const r = await (await jf(`/Items/${seasonId}/RemoteImages?type=Primary&includeAllLanguages=true`)).json();
-    (r.Images || []).map(i => ({ url: i.Url, thumb: i.ThumbnailUrl || '', provider: i.ProviderName, lang: i.Language || null,
-      w: i.Width || 0, h: i.Height || 0, votes: i.VoteCount || 0, group: i.ProviderName === 'Fanart' ? 'fanart' : 'other' }))
+    const r = media.remoteImages ? await media.remoteImages(seasonId, 'Primary') : [];
+    r.map(i => ({ url: i.url, thumb: i.thumb, provider: i.provider, lang: i.language,
+      w: i.width, h: i.height, votes: i.votes, group: i.provider === 'Fanart' ? 'fanart' : 'other' }))
       .sort((a, b) => (lr(a.lang) - lr(b.lang)) || (b.votes - a.votes) || (b.w - a.w)).forEach(add);
   } catch (e) { console.error('season posters', e.message); }
   return out;
@@ -736,12 +739,12 @@ async function applyPosterStyle(seriesId, url) {
   return { applied };
 }
 async function setSeasonPoster(seasonId, url) {
-  await jf(`/Items/${seasonId}/RemoteImages/Download?type=Primary&imageUrl=${encodeURIComponent(url)}`, { method: 'POST' });
+  await media.addImageFromUrl(seasonId, 'Primary', url);
 }
 async function setSeasonBackdrop(seasonId, url) {
   const old = await backdropsOf(seasonId);
   for (let i = old.length - 1; i >= 0; i--) await delBackdrop(seasonId, old[i].index);
-  await jf(`/Items/${seasonId}/RemoteImages/Download?type=Backdrop&imageUrl=${encodeURIComponent(url)}`, { method: 'POST' });
+  await media.addImageFromUrl(seasonId, 'Backdrop', url);
   const used = load(USEDF); used[seasonId] = { url, at: Date.now() }; save(USEDF, used);
 }
 async function clearSeasons(seriesId) {
@@ -761,7 +764,7 @@ async function sameAsSeries(seriesId, cands, extra = []) {
   if (first) cands.forEach(c => { if (c.url && c.url.endsWith(first)) same.add(c.url); });
   if (!cands.length) return same;
   try {
-    const refs = [`${JF}/Items/${seriesId}/Images/Backdrop/0?maxWidth=500`, ...extra], urls = [...refs, ...cands.slice(0, 250 - refs.length).map(smallOf)];
+    const refs = [media.imageUrl(seriesId, 'Backdrop', 0, { maxWidth: 500 }), ...extra], urls = [...refs, ...cands.slice(0, 250 - refs.length).map(smallOf)];
     const r = await fetch(MATCHER + '/dupes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ urls, min: DUP_MIN }), signal: AbortSignal.timeout(180000) });
     if (!r.ok) throw new Error('matcher ' + r.status);
@@ -792,6 +795,143 @@ async function fillSeasons(seriesId) {
   return { filled, none };
 }
 
+// ---------- /plugin/* – yta för Jellyfin-pluginen ----------
+// Skyddas av delad nyckel i headern X-Picker-Key (env PICKER_KEY). Providervägen läser bara sparat state:
+// inga matcher-anrop, så att en stor refresh i Jellyfin inte belastar matchern.
+const crypto = require('crypto');
+const SEENF = path.join(DIR, 'backdrop-watchdog.json');    // samma "redan kontrollerad"-fil som backdrop-watchdog.js
+const PLUGIN_API = 1;
+function pluginKeyOk(req) {
+  const got = Buffer.from(String(req.headers['x-picker-key'] || '')), want = Buffer.from(PICKER_KEY);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+// Titel ur listan om den finns där, annars fråga mediaservern (säsonger, nya titlar)
+async function pluginItem(id) {
+  const it = (await getItems()).find(i => i.id === id);
+  if (it) return { ...it, kind: it.type === 'Series' ? 'series' : 'movie' };
+  const x = await media.getItem(id);
+  if (!x) return null;
+  return { id: x.id, name: x.name, year: x.year, type: x.type, kind: x.kind, tmdb: x.providerIds.tmdb || null, seriesId: x.seriesId, index: x.index };
+}
+const providerOf = p => !/^https?:/.test(p) || /image\.tmdb\.org/.test(p) ? 'TheMovieDb' : /fanart\.tv/.test(p) ? 'Fanart' : /thetvdb\.com/.test(p) ? 'TheTVDB' : null;
+
+// Väljarens val för en film/serie: sparade val först, sedan resten av den sparade rangordningen
+function titleBackdrops(id, count) {
+  const st = load(STATE)[id];
+  if (st === 'none') return { source: 'none', images: [] };
+  if (!Array.isArray(st) || !st.length) return { source: 'unknown', images: [] };
+  const ranked = (load(RANKEDF)[id] || {}).list || [], size = Object.fromEntries(ranked.map(r => [r.path, r]));
+  const paths = [...st];
+  for (const r of ranked) if (paths.length < count && !paths.includes(r.path)) paths.push(r.path);
+  return {
+    source: paths.length > st.length ? 'state+ranked' : 'state',
+    images: paths.slice(0, count).map((p, i) => ({ url: tmdbImg(p, i === 0 ? FIRST_SIZE : EXTRA_SIZE), path: p, rank: i,
+      width: (size[p] || {}).w || null, height: (size[p] || {}).h || null, provider: providerOf(p) })),
+  };
+}
+// Säsongsposter som reserv: tomt om TMDB har en säsongsposter (då vinner TMDB), annars TVDB:s säsongsposter, annars seriens poster
+const seasonPosterCache = new Map();
+async function seasonPosterFallback(id) {
+  const hit = seasonPosterCache.get(id);
+  if (hit && Date.now() - hit.at < 12 * 3600e3) return hit.r;
+  const info = await seasonInfo(id);
+  let r = { source: 'none', images: [] };
+  let tmdbHas = false;
+  if (info.tmdb) {
+    const im = await tmdbGet(`/3/tv/${info.tmdb}/season/${info.n}/images?include_image_language=null,en,sv`).catch(() => null);
+    tmdbHas = !!(im && (im.posters || []).length);
+  }
+  if (tmdbHas) r = { source: 'tmdb-has-poster', images: [] };
+  else {
+    const tv = (media.remoteImages ? await media.remoteImages(id, 'Primary').catch(() => []) : [])
+      .filter(i => i.provider === 'TheTVDB').sort((a, b) => (b.votes - a.votes) || (b.width - a.width));
+    if (tv.length) r = { source: 'tvdb-season', images: [{ url: tv[0].url, rank: 0, width: tv[0].width || null, height: tv[0].height || null, provider: 'TheTVDB' }] };
+    else {
+      const sr = info.seriesId && await media.getItem(info.seriesId);
+      if (sr && sr.imageTags.Primary)
+        r = { source: 'series-poster', images: [{ url: media.imageUrl(sr.id, 'Primary', 0, { tag: sr.imageTags.Primary }), rank: 0, width: null, height: null, provider: null }] };
+    }
+  }
+  seasonPosterCache.set(id, { at: Date.now(), r });
+  return r;
+}
+async function pluginImages(id, type, countParam) {
+  const it = await pluginItem(id);
+  if (!it) return { code: 404, body: { error: 'okänt objekt' } };
+  let limit = null, count = parseInt(countParam);
+  if (!Number.isFinite(count)) { limit = await media.getBackdropLimit(id); count = limit ?? COUNT; }
+  count = Math.max(0, Math.min(count, 100));
+  let r;
+  if (type === 'Backdrop' && (it.kind === 'movie' || it.kind === 'series')) r = titleBackdrops(id, count);
+  else if (type === 'Backdrop' && it.kind === 'season') {
+    const used = load(USEDF)[id];
+    r = used && used.url && count > 0 ? { source: 'season', images: [{ url: used.url, rank: 0, width: null, height: null, provider: providerOf(used.url) }] } : { source: 'none', images: [] };
+  }
+  else if (type === 'Primary' && it.kind === 'season') r = await seasonPosterFallback(id);
+  else r = { source: 'unsupported', images: [] };
+  return { code: 200, body: { itemId: id, kind: it.kind, type, count, limit, ...r } };
+}
+
+// Kontroll efter ItemUpdated: är backdrop 0 fortfarande väljarens val? (som backdrop-watchdog.js, för en titel)
+const checkJobs = new Map(), checkResults = {};
+async function checkItem(id, dry) {
+  const st = load(STATE)[id];
+  if (!Array.isArray(st) || !st.length) return { status: 'no-choice' };
+  const imgs = await media.getImages(id, 'Backdrop');
+  let what = null;
+  if (!imgs.length) what = 'missing';
+  else {
+    const key = `${imgs[0].tag}|${st[0]}`;
+    if (load(SEENF)[id] === key) return { status: 'ok', cached: true };
+    const r = await fetch(MATCHER + '/dupes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls: [media.imageUrl(id, 'Backdrop', 0, { tag: imgs[0].tag, maxWidth: 500 }), tmdbImg(st[0], 'w300')], min: DUP_MIN }),
+      signal: AbortSignal.timeout(120000) });
+    if (!r.ok) throw new Error('matcher ' + r.status);
+    const same = ((await r.json()).groups || []).some(g => g.includes(0) && g.includes(1));
+    if (same) { const seen = load(SEENF); seen[id] = key; save(SEENF, seen); return { status: 'ok' }; }
+    what = 'different';
+  }
+  const it = await pluginItem(id);
+  if (!it || (it.kind !== 'movie' && it.kind !== 'series')) return { status: 'drift', what, action: 'none' };
+  if (load(REVF)[id] && !overrideFor(it, load(OVRF))) return { status: 'drift', what, action: 'none (reviewed)' };
+  if (dry) return { status: 'drift', what, action: 'none (dry run)' };
+  const started = startJob(it, () => fullApply(it));
+  return { status: 'drift', what, action: started ? 'reapply' : 'busy' };
+}
+function startCheck(id, dry) {
+  if (!checkJobs.has(id)) checkJobs.set(id, checkItem(id, dry)
+    .then(r => (checkResults[id] = { ...r, at: Date.now() }))
+    .catch(e => (checkResults[id] = { status: 'error', error: e.message, at: Date.now() }))
+    .finally(() => checkJobs.delete(id)));
+  return checkJobs.get(id);
+}
+
+async function handlePlugin(req, res, u, p) {
+  if (!PICKER_KEY) return send(res, 503, { error: 'PICKER_KEY är inte satt' });
+  if (!pluginKeyOk(req)) return send(res, 401, { error: 'fel nyckel' });
+
+  if (p === '/plugin/health' && req.method === 'GET') {
+    const server = media.ping ? await media.ping().catch(e => ({ ok: false, error: e.message })) : { ok: null };
+    const matcher = await _fetch(MATCHER + '/', { signal: AbortSignal.timeout(2000) }).then(() => ({ ok: true }), e => ({ ok: false, error: e.message }));
+    const st = load(STATE);
+    return send(res, 200, { ok: true, api: PLUGIN_API, server, matcher, titles: Object.values(st).filter(Array.isArray).length, job: { running: job.running } });
+  }
+  let m = p.match(/^\/plugin\/(backdrops|images)\/([0-9a-f]+)$/);
+  if (m && req.method === 'GET') {
+    const type = m[1] === 'backdrops' ? 'Backdrop' : (u.searchParams.get('type') || 'Backdrop');
+    const r = await pluginImages(m[2], type, u.searchParams.get('count'));
+    return send(res, r.code, r.body);
+  }
+  m = p.match(/^\/plugin\/check\/([0-9a-f]+)$/);
+  if (m && req.method === 'POST') {
+    const chk = startCheck(m[1], u.searchParams.has('dry'));
+    if (u.searchParams.has('wait')) return send(res, 200, await chk);
+    return send(res, 202, { queued: true });
+  }
+  if (m && req.method === 'GET') return send(res, checkResults[m[1]] ? 200 : 404, checkResults[m[1]] || { error: 'ingen kontroll ännu' });
+  send(res, 404, { error: 'not found' });
+}
+
 // ---------- HTTP ----------
 const send = (res, code, body, type = 'application/json') => {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -806,6 +946,7 @@ http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname;
+    if (p.startsWith('/plugin/')) return await handlePlugin(req, res, u, p);
 
     if (p === '/' && req.method === 'GET') return send(res, 200, fs.readFileSync(HTML_FILE, 'utf8'), 'text/html; charset=utf-8');
 
@@ -913,7 +1054,7 @@ http.createServer(async (req, res) => {
     m = p.match(/^\/poster\/([0-9a-f]+)$/);
     if (m) {
       const hh = Math.min(parseInt(u.searchParams.get('h') || '300') || 300, 1200);
-      let r; try { r = await jf(`/Items/${m[1]}/Images/Primary?maxHeight=${hh}&quality=85`); } catch { return send(res, 404, { error: 'ingen affisch' }); }
+      let r; try { r = await media.fetchImage(m[1], 'Primary', 0, { maxHeight: hh, quality: 85 }); if (!r.ok) throw 0; } catch { return send(res, 404, { error: 'ingen affisch' }); }
       res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': u.searchParams.get('tag') ? 'public, max-age=31536000, immutable' : 'no-store' });
       return res.end(Buffer.from(await r.arrayBuffer()));
     }
