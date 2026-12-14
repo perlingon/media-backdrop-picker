@@ -7,10 +7,17 @@
 <body>
 <div id="BackdropPickerUiPage" data-role="page" class="page type-interior">
     <style>
-        #BackdropPickerUiPage .bp-frame { display: block; width: 100%; height: calc(100vh - 6em); border: 0; }
+        #BackdropPickerUiPage .bp-tabs { display: flex; gap: .5em; margin: 0 0 1em; border-bottom: 1px solid rgba(128,128,128,.3); }
+        #BackdropPickerUiPage .bp-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: inherit; padding: .6em 1em; font: inherit; cursor: pointer; opacity: .7; }
+        #BackdropPickerUiPage .bp-tabs button.bp-active { border-bottom-color: #00a4dc; opacity: 1; cursor: default; }
+        #BackdropPickerUiPage .bp-frame { display: block; width: 100%; height: calc(100vh - 9em); border: 0; }
         #BackdropPickerUiPage .bp-error { padding: 2em; color: #cc3333; }
     </style>
     <div data-role="content">
+        <div class="bp-tabs">
+            <button type="button" data-page="BackdropPickerUi" class="bp-active">Picker</button>
+            <button type="button" data-page="Backdrop Picker">Settings</button>
+        </div>
         <div id="bpUiError" class="bp-error" hidden></div>
         <iframe id="bpUiFrame" class="bp-frame" title="Backdrop Picker" referrerpolicy="no-referrer" hidden></iframe>
     </div>
@@ -19,6 +26,9 @@
             var page = document.querySelector('#BackdropPickerUiPage');
             var frame = page.querySelector('#bpUiFrame');
             var error = page.querySelector('#bpUiError');
+            page.querySelectorAll('.bp-tabs button:not(.bp-active)').forEach(function (b) {
+                b.addEventListener('click', function () { Dashboard.navigate('configurationpage?name=' + encodeURIComponent(b.getAttribute('data-page'))); });
+            });
             function fail(text) {
                 frame.hidden = true;
                 error.textContent = text;

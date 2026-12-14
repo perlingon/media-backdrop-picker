@@ -7,6 +7,9 @@
 <body>
 <div id="BackdropPickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
     <style>
+        #BackdropPickerPage .bp-tabs { display: flex; gap: .5em; margin: 0 0 1em; border-bottom: 1px solid rgba(128,128,128,.3); }
+        #BackdropPickerPage .bp-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: inherit; padding: .6em 1em; font: inherit; cursor: pointer; opacity: .7; }
+        #BackdropPickerPage .bp-tabs button.bp-active { border-bottom-color: #00a4dc; opacity: 1; cursor: default; }
         #BackdropPickerPage .bp-status { margin: 0 0 2em; padding: 1em; border-radius: .3em; background: rgba(128,128,128,.12); }
         #BackdropPickerPage .bp-status p { margin: .3em 0; }
         #BackdropPickerPage .bp-warn { color: #e0a030; }
@@ -15,6 +18,10 @@
     </style>
     <div data-role="content">
         <div class="content-primary">
+            <div class="bp-tabs">
+                <button type="button" data-page="BackdropPickerUi">Picker</button>
+                <button type="button" data-page="Backdrop Picker" class="bp-active">Settings</button>
+            </div>
             <h2 class="sectionTitle">Backdrop Picker</h2>
             <div id="bpStatus" class="bp-status"><p>Checking…</p></div>
             <form id="BackdropPickerForm">
@@ -45,6 +52,9 @@
         (function () {
             var pluginId = 'b7e3d2a4-5c61-4f0e-9a8b-3d2c1e0f4a57';
             var page = document.querySelector('#BackdropPickerPage');
+            page.querySelectorAll('.bp-tabs button:not(.bp-active)').forEach(function (b) {
+                b.addEventListener('click', function () { Dashboard.navigate('configurationpage?name=' + encodeURIComponent(b.getAttribute('data-page'))); });
+            });
             function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
             function loadStatus() {
                 var box = page.querySelector('#bpStatus');
