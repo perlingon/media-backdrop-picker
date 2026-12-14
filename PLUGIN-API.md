@@ -11,6 +11,11 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `POST /plugin/check/:itemId` | 202; kontrollerar backdrop 0 mot sparat val i bakgrunden. `?wait` väntar på svaret, `?dry` ändrar inget |
 | `GET /plugin/check/:itemId` | Senaste kontrollens resultat |
 
+## UI:t via Jellyfin
+
+Pluginens dashboardsida visar `index.html` via Jellyfin och skickar UI:ts anrop (`/`, `/api/*`, `/img/*`,
+`/poster/*`) vidare hit med `X-Picker-Key`. Därför använder `index.html` relativa sökvägar (`api/…`, inte `/api/…`).
+
 ## /plugin/backdrops
 
 ```json

@@ -36,5 +36,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             Name = Name,
             EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html",
         };
+
+        // The picker's own UI, proxied through Jellyfin (see Api/UiController.cs).
+        yield return new PluginPageInfo
+        {
+            Name = "BackdropPickerUi",
+            DisplayName = "Backdrop Picker",
+            EmbeddedResourcePath = GetType().Namespace + ".Configuration.pickerPage.html",
+            EnableInMainMenu = true,
+            MenuSection = "server",
+            MenuIcon = "wallpaper",
+        };
     }
 }

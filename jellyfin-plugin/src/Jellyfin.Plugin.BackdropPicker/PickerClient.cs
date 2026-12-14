@@ -35,7 +35,7 @@ public sealed class PickerClient : IDisposable
 
     public HttpClient Http => _http;
 
-    private HttpRequestMessage Request(HttpMethod method, string path)
+    internal HttpRequestMessage Request(HttpMethod method, string path)
     {
         var c = Config!;
         var req = new HttpRequestMessage(method, c.BackendUrl.TrimEnd('/') + path);
