@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Backdrop Picker</title>
+</head>
+<body>
+<div id="BackdropPickerUiPage" data-role="page" class="page type-interior">
+    <style>
+        #BackdropPickerUiPage .bp-frame { display: block; width: 100%; height: calc(100vh - 6em); border: 0; }
+        #BackdropPickerUiPage .bp-error { padding: 2em; color: #cc3333; }
+    </style>
+    <div data-role="content">
+        <div id="bpUiError" class="bp-error" hidden></div>
+        <iframe id="bpUiFrame" class="bp-frame" title="Backdrop Picker" referrerpolicy="no-referrer" hidden></iframe>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var page = document.querySelector('#BackdropPickerUiPage');
+            var frame = page.querySelector('#bpUiFrame');
+            var error = page.querySelector('#bpUiError');
+            function fail(text) {
+                frame.hidden = true;
+                error.textContent = text;
+                error.hidden = false;
+            }
+            page.addEventListener('pageshow', function () {
+                if (frame.getAttribute('src')) return;
+                ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('BackdropPicker/Ui/Session'), dataType: 'json' }).then(function (s) {
+                    if (!s.configured) return fail('Set the backend URL and key on the plugin\'s settings page first.');
+                    frame.src = ApiClient.getUrl(s.path);
+                    frame.hidden = false;
+                }, function () { fail('Could not start the picker (admins only).'); });
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

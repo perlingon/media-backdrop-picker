@@ -177,7 +177,7 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('sh
 async function api(url, opts={}){ const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts}); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j; }
 
 // ---------- Lista ----------
-async function loadItems(refresh){ items = await api('/api/items'+(refresh?'?refresh':'')); renderList(); }
+async function loadItems(refresh){ items = await api('api/items'+(refresh?'?refresh':'')); renderList(); }
 function renderList(){
   const q=$('#q').value.trim().toLowerCase(), f=$('#f').value;
   const list=$('#list'); list.innerHTML='';
@@ -212,7 +212,7 @@ const stepsSeen={};
 async function select(id){
   selected=id; preview=null; renderList();
   const d=$('#detail'); d.innerHTML='<div class="empty">Hämtar bilder från TMDB'+DOTS+'</div>';
-  try{ detail=await api('/api/item/'+id+'?quick'); renderDetail(); if(detail.busy) watchBusy(id); if(detail.pending&&detail.pending.length) refineDetail(id); }
+  try{ detail=await api('api/item/'+id+'?quick'); renderDetail(); if(detail.busy) watchBusy(id); if(detail.pending&&detail.pending.length) refineDetail(id); }
   catch(e){ d.innerHTML=''; d.append(el('div','empty','Fel: '+e.message)); }
 }
 const langBadge = b => el('span','b '+(b.lang?'lang':'tl'), b.lang?('text: '+b.lang):'textlös');
@@ -222,7 +222,7 @@ function refineDetail(id){
   const tok=++refineToken; let n=0, last=JSON.stringify([detail.backdrops,detail.pending]);
   const tick=async()=>{
     if(tok!==refineToken||selected!==id) return;
-    const r=await api('/api/item/'+id+'?quick').catch(()=>null);
+    const r=await api('api/item/'+id+'?quick').catch(()=>null);
     if(tok!==refineToken||selected!==id) return;
     if(r){
       const now=JSON.stringify([r.backdrops,r.pending]);
@@ -256,7 +256,7 @@ function renderDetail(){
   const left=el('div','pane'); left.append(el('h3',null,'Nu i Jellyfin'));
   const lf=el('div','frame');
   if(it.jfCount){
-    const img=el('img'); img.src=`/img/${it.id}/0?w=1280&tag=${it.jfBackdrops[0]?.tag||''}`; img.alt='Nuvarande backdrop';
+    const img=el('img'); img.src=`img/${it.id}/0?w=1280&tag=${it.jfBackdrops[0]?.tag||''}`; img.alt='Nuvarande backdrop';
     img.onerror=()=>{ lf.innerHTML=''; lf.append(el('div','empty','Kunde inte visa bilden')); };
     lf.append(img);
     const cur=it.backdrops.find(b=>b.path===it.current[0]);
@@ -266,7 +266,7 @@ function renderDetail(){
   left.append(lf);
   if(it.jfCount>1){
     const th=el('div','thumbs');
-    for(const b of it.jfBackdrops.slice(1,7)){ const t=el('img'); t.src=`/img/${it.id}/${b.index}?w=200&tag=${b.tag}`; t.title=`Backdrop ${b.index+1}`; th.append(t); }
+    for(const b of it.jfBackdrops.slice(1,7)){ const t=el('img'); t.src=`img/${it.id}/${b.index}?w=200&tag=${b.tag}`; t.title=`Backdrop ${b.index+1}`; th.append(t); }
     if(it.jfBackdrops.length>7) th.append(el('span','more-th','+'+(it.jfBackdrops.length-7)));
     left.append(th);
   }
@@ -351,7 +351,7 @@ const posterThumb=b=>/\/t\/p\/[^/]+\//.test(b.url)?b.url.replace(/\/t\/p\/[^/]+\
 async function togglePosters(row,se,btn,rerender,seriesId){
   if(row._popen){ row._popen.remove(); row._popen=null; btn.textContent='Affisch…'; return; }
   const box=el('div','scands posters'); box.append(el('div','empty','Söker affischer och jämför stilen mellan säsongerna… (första gången per serie kan ta en stund)')); row.append(box); row._popen=box; btn.textContent='Stäng';
-  let c; try{ c=await api('/api/season/'+se.id+'/posters'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
+  let c; try{ c=await api('api/season/'+se.id+'/posters'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
   box.innerHTML='';
   if(!c.length){ box.append(el('div','empty','Inga affischer hittades för säsongen')); return; }
   const hasSet=c.some(x=>x.set!=null);
@@ -360,12 +360,12 @@ async function togglePosters(row,se,btn,rerender,seriesId){
     const meta=el('div','meta'); meta.append(el('span','b',`${b.set!=null?'stil '+Math.round(b.set*100)+'% · ':''}${b.provider}${b.lang?' · '+b.lang:''}${b.votes&&b.provider==='Fanart'?' · ♥ '+b.votes:''}`));
     card.append(img,meta);
     card.onclick=async()=>{ box.style.opacity=.5;
-      try{ await api('/api/season/'+se.id+'/poster',{method:'POST',body:JSON.stringify({url:b.url})}); toast(se.name+': affisch sparad'); rerender(); }
+      try{ await api('api/season/'+se.id+'/poster',{method:'POST',body:JSON.stringify({url:b.url})}); toast(se.name+': affisch sparad'); rerender(); }
       catch(e){ toast('Fel: '+e.message); box.style.opacity=1; } };
     if(hasSet&&seriesId&&b.seasons>1){
       const all=el('button','allbtn','Alla säsonger'); all.title='Använd den här affischen här och den mest lika affischen i varje annan säsong';
       all.onclick=async ev=>{ ev.stopPropagation(); box.style.opacity=.5;
-        try{ const r=await api('/api/item/'+seriesId+'/posterset/apply',{method:'POST',body:JSON.stringify({url:b.url})}); toast(`Bytte affisch på ${r.applied} säsonger`); rerender(); }
+        try{ const r=await api('api/item/'+seriesId+'/posterset/apply',{method:'POST',body:JSON.stringify({url:b.url})}); toast(`Bytte affisch på ${r.applied} säsonger`); rerender(); }
         catch(e){ toast('Fel: '+e.message); box.style.opacity=1; } };
       card.append(all);
     }
@@ -380,7 +380,7 @@ let pzoom=null;
 function closePosterZoom(){ if(pzoom){ pzoom.el.remove(); pzoom.src.classList.remove('open'); pzoom=null; } }
 function backdropZoom(src,se){
   const same=pzoom&&pzoom.src===src; closePosterZoom(); if(same) return;
-  const box=el('div','pzoom wide'); const img=el('img'); img.alt=''; img.src=`/img/${se.id}/0?w=1280&tag=${se.tag}`;
+  const box=el('div','pzoom wide'); const img=el('img'); img.alt=''; img.src=`img/${se.id}/0?w=1280&tag=${se.tag}`;
   box.append(img, el('div','pzcap',se.name+' · backdrop')); box.onclick=ev=>{ ev.stopPropagation(); closePosterZoom(); };
   document.body.append(box); src.classList.add('open'); pzoom={el:box,src};
   const place=()=>{ const r=src.getBoundingClientRect(), bw=box.offsetWidth, bh=box.offsetHeight;
@@ -391,7 +391,7 @@ function backdropZoom(src,se){
 }
 function posterZoom(src,se){
   const same=pzoom&&pzoom.src===src; closePosterZoom(); if(same) return;
-  const box=el('div','pzoom'); const img=el('img'); img.alt=''; img.src=`/poster/${se.id}?h=1000&tag=${se.poster}`;
+  const box=el('div','pzoom'); const img=el('img'); img.alt=''; img.src=`poster/${se.id}?h=1000&tag=${se.poster}`;
   box.append(img, el('div','pzcap',se.name)); box.onclick=ev=>{ ev.stopPropagation(); closePosterZoom(); };
   document.body.append(box); src.classList.add('open'); pzoom={el:box,src};
   const place=()=>{ const r=src.getBoundingClientRect(), bw=box.offsetWidth, bh=box.offsetHeight;
@@ -411,7 +411,7 @@ function seasonSection(it){
   head.append(fill,clr); sec.append(head);
   const body=el('div'); { const e0=el('div','empty'); e0.innerHTML='Hämtar säsonger'+DOTS; body.append(e0); } sec.append(body);
   const render=async()=>{
-    let list; try{ list=await api('/api/item/'+it.id+'/seasons'); }catch(e){ body.innerHTML=''; body.append(el('div','empty','Fel: '+e.message)); return; }
+    let list; try{ list=await api('api/item/'+it.id+'/seasons'); }catch(e){ body.innerHTML=''; body.append(el('div','empty','Fel: '+e.message)); return; }
     if(detail?.id!==it.id) return;
     body.innerHTML='';
     if(!list.length){ body.append(el('div','empty','Inga säsonger')); return; }
@@ -421,10 +421,10 @@ function seasonSection(it){
       if(!gapDone&&SPEC(se)&&list.some(x=>!SPEC(x))){ gapDone=true; body.append(el('div','sgap')); }
       const row=el('div','srow');
       const fr=el('div','sframe');
-      if(se.backdrops){ const img=el('img'); img.src=`/img/${se.id}/0?w=200&tag=${se.tag}`; fr.append(img); fr.onclick=ev=>{ ev.stopPropagation(); backdropZoom(fr,se); }; } else fr.textContent='Ingen backdrop';
+      if(se.backdrops){ const img=el('img'); img.src=`img/${se.id}/0?w=200&tag=${se.tag}`; fr.append(img); fr.onclick=ev=>{ ev.stopPropagation(); backdropZoom(fr,se); }; } else fr.textContent='Ingen backdrop';
       const name=el('div',null,se.name); name.append(el('div','info', se.backdrops?`${se.backdrops} backdrop${se.backdrops>1?'s':''}`:''));
       const pick=el('button',null,'Välj…');
-      const pv=el('div','sposter'); if(se.poster){ const pi=el('img'); pi.src=`/poster/${se.id}?h=180&tag=${se.poster}`; pi.alt=''; pv.append(pi); } else pv.textContent='–';
+      const pv=el('div','sposter'); if(se.poster){ const pi=el('img'); pi.src=`poster/${se.id}?h=180&tag=${se.poster}`; pi.alt=''; pv.append(pi); } else pv.textContent='–';
       if(se.poster) pv.onclick=ev=>{ ev.stopPropagation(); posterZoom(pv,se); };
       const pbtn=el('button',null,'Affisch…'); pbtn.title='Sök och byt säsongsaffisch';
       row.append(pv,fr,name,pick,pbtn); body.append(row);
@@ -432,7 +432,7 @@ function seasonSection(it){
       pick.onclick=async()=>{
         if(row._open){ row._open.remove(); row._open=null; pick.textContent='Välj…'; return; }
         const box=el('div','scands'); box.append(el('div','empty','Söker och jämför med säsongsaffischen… (första gången per serie kan ta en halv minut)')); row.append(box); row._open=box; pick.textContent='Stäng';
-        let c; try{ c=await api('/api/season/'+se.id+'/candidates'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
+        let c; try{ c=await api('api/season/'+se.id+'/candidates'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
         box.innerHTML='';
         if(!c.length){ box.append(el('div','empty','Inga backdrops hittades för säsongen')); return; }
         const mk=b=>{
@@ -442,7 +442,7 @@ function seasonSection(it){
           if(b.match) card.classList.add('preview'); else if(b.group==='season') card.classList.add('first');
           card.append(img,badges,meta);
           const pick=async move=>{ box.style.opacity=.5;
-            try{ await api('/api/season/'+se.id+'/backdrop',{method:'POST',body:JSON.stringify({url:b.url,move})}); toast(se.name+(move?': backdrop flyttad hit':': backdrop sparad')); render(); }
+            try{ await api('api/season/'+se.id+'/backdrop',{method:'POST',body:JSON.stringify({url:b.url,move})}); toast(se.name+(move?': backdrop flyttad hit':': backdrop sparad')); render(); }
             catch(e){ toast('Fel: '+e.message); box.style.opacity=1; } };
           if(b.widest) badges.append(el('span','b wide','Mest av bilden'));
           if(b.usedBy){ card.classList.add('used'); badges.append(el('span','b used','Används: '+b.usedBy.map(x=>x.name).join(', '))); }
@@ -458,7 +458,7 @@ function seasonSection(it){
           };
           return card;
         };
-        const refCard=()=>{ const card=el('div','card ref'); const img=el('img'); img.src=`/poster/${se.id}?h=400&tag=${se.poster}`; img.alt='';
+        const refCard=()=>{ const card=el('div','card ref'); const img=el('img'); img.src=`poster/${se.id}?h=400&tag=${se.poster}`; img.alt='';
           const meta=el('div','meta'); meta.append(el('span','b','Säsongsaffisch')); card.append(img,meta); return card; };
         if(se.poster&&!c.some(x=>x.match)){ const hd=el('div','shd'); hd.append(el('span',null,'Säsongsaffisch – inga backdrops matchade')); box.append(hd, refCard()); }
         const SECTIONS=[
@@ -484,7 +484,7 @@ function seasonSection(it){
     }
   };
   fill.onclick=async()=>{ fill.disabled=true; fill.textContent='Fyller…';
-    try{ const r=await api('/api/item/'+it.id+'/seasons/fill',{method:'POST'}); toast(`${r.filled} säsonger fick backdrop${r.none?`, ${r.none} utan träffar`:''}`); render(); }
+    try{ const r=await api('api/item/'+it.id+'/seasons/fill',{method:'POST'}); toast(`${r.filled} säsonger fick backdrop${r.none?`, ${r.none} utan träffar`:''}`); render(); }
     catch(e){ toast('Fel: '+e.message); }
     fill.disabled=false; fill.textContent='Fyll saknade'; };
   // Två klick: första klicket ber om bekräftelse i 4 sekunder
@@ -492,7 +492,7 @@ function seasonSection(it){
     if(!clr._armed){ clr._armed=true; clr.textContent='Säker? Klicka igen'; clr.classList.add('danger');
       clr._t=setTimeout(()=>{ clr._armed=false; clr.textContent='Rensa alla'; clr.classList.remove('danger'); },4000); return; }
     clearTimeout(clr._t); clr._armed=false; clr.disabled=true; clr.textContent='Rensar…';
-    try{ const r=await api('/api/item/'+it.id+'/seasons/clear',{method:'POST'}); toast(`Rensade ${r.cleared} säsong${r.cleared===1?'':'er'}`); render(); }
+    try{ const r=await api('api/item/'+it.id+'/seasons/clear',{method:'POST'}); toast(`Rensade ${r.cleared} säsong${r.cleared===1?'':'er'}`); render(); }
     catch(e){ toast('Fel: '+e.message); }
     clr.disabled=false; clr.textContent='Rensa alla'; clr.classList.remove('danger'); };
   render();
@@ -502,7 +502,7 @@ function seasonSection(it){
 async function markReviewed(on){
   const id=detail.id;
   try{
-    await api(`/api/item/${id}/reviewed`,{method:on?'POST':'DELETE'});
+    await api(`api/item/${id}/reviewed`,{method:on?'POST':'DELETE'});
     const it=items.find(i=>i.id===id); if(it) it.reviewed=on;
     if(on){
       toast('Markerad som klar');
@@ -519,7 +519,7 @@ async function markReviewed(on){
 async function act(method, path, body, msg){
   const id=detail.id;
   try{
-    await api('/api/item/'+id+path,{method,body:body?JSON.stringify(body):undefined});
+    await api('api/item/'+id+path,{method,body:body?JSON.stringify(body):undefined});
     detail.busy=true; preview=null; renderDetail();
     const it=items.find(i=>i.id===id); if(it){ it.busy=true; renderList(); }
     watchBusy(id, msg);
@@ -529,7 +529,7 @@ async function act(method, path, body, msg){
 // Följ ett bakgrundsjobb tills det är klart
 function watchBusy(id, msg){
   const tick=async()=>{
-    const s=await api(`/api/item/${id}/busy`).catch(()=>null);
+    const s=await api(`api/item/${id}/busy`).catch(()=>null);
     if(s && s.busy) return setTimeout(tick,1500);
     if(s && s.last){
       if(s.last.status==='error') toast('Fel: '+s.last.error);
@@ -544,7 +544,7 @@ function watchBusy(id, msg){
 
 // ---------- Batch ----------
 async function pollJob(){
-  const j=await api('/api/status').catch(()=>null); if(!j) return;
+  const j=await api('api/status').catch(()=>null); if(!j) return;
   const btn=$('#run'), info=$('#jobinfo');
   const parts=[];
   if(j.running) parts.push(`Kör… ${j.done} / ${j.total}`+(j.log.length?` · senast: ${j.log[j.log.length-1]}`:''));
@@ -554,7 +554,7 @@ async function pollJob(){
   if(j.running || (j.warm && j.warm.running)) setTimeout(pollJob,2000);
   else if(j.finished && !pollJob._loaded){ pollJob._loaded=true; loadItems(); }
 }
-$('#run').onclick=async()=>{ await api('/api/run',{method:'POST'}); pollJob._loaded=false; toast('Startar körning…'); setTimeout(pollJob,500); };
+$('#run').onclick=async()=>{ await api('api/run',{method:'POST'}); pollJob._loaded=false; toast('Startar körning…'); setTimeout(pollJob,500); };
 $('#reload').onclick=()=>loadItems(true).then(()=>toast('Listan uppdaterad'));
 $('#q').oninput=renderList; $('#f').onchange=renderList;
 loadItems().catch(e=>{$('#list').textContent='Kunde inte hämta listan: '+e.message}); pollJob();
