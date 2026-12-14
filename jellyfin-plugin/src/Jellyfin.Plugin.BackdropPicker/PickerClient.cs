@@ -64,7 +64,8 @@ public sealed class PickerClient : IDisposable
         try
         {
             using var cts = Timed(ct);
-            using var res = await _http.SendAsync(Request(HttpMethod.Get, path), cts.Token).ConfigureAwait(false);
+            using var req = Request(HttpMethod.Get, path);
+            using var res = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Backdrop picker: {Path} answered {Status}", path, (int)res.StatusCode);
@@ -91,7 +92,8 @@ public sealed class PickerClient : IDisposable
         try
         {
             using var cts = Timed(ct);
-            using var res = await _http.SendAsync(Request(HttpMethod.Post, $"/plugin/check/{itemId:N}"), cts.Token).ConfigureAwait(false);
+            using var req = Request(HttpMethod.Post, $"/plugin/check/{itemId:N}");
+            using var res = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Backdrop picker: check {Id} answered {Status}", itemId, (int)res.StatusCode);
@@ -114,7 +116,8 @@ public sealed class PickerClient : IDisposable
         try
         {
             using var cts = Timed(ct, 5);
-            using var res = await _http.SendAsync(Request(HttpMethod.Get, "/plugin/health"), cts.Token).ConfigureAwait(false);
+            using var req = Request(HttpMethod.Get, "/plugin/health");
+            using var res = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
                 return JsonSerializer.SerializeToElement(new { ok = false, error = $"HTTP {(int)res.StatusCode}" });
@@ -132,7 +135,8 @@ public sealed class PickerClient : IDisposable
     public async Task<JsonElement?> ApiAsync(HttpMethod method, string path, CancellationToken ct)
     {
         using var cts = Timed(ct, 30);
-        using var res = await _http.SendAsync(Request(method, path), cts.Token).ConfigureAwait(false);
+        using var req = Request(method, path);
+        using var res = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
         res.EnsureSuccessStatusCode();
         return await res.Content.ReadFromJsonAsync<JsonElement>(cts.Token).ConfigureAwait(false);
     }

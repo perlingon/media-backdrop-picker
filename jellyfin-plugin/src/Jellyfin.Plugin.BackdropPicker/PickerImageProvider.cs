@@ -101,6 +101,12 @@ public class PickerImageProvider : IRemoteImageProvider, IHasOrder
         };
     }
 
-    public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
-        => _client.Http.GetAsync(new Uri(url), cancellationToken);
+    // The shared HttpClient has no timeout of its own, so a stalled image host can't hold a refresh forever.
+    // GetAsync reads the whole body before it returns, so the timeout covers the download too.
+    public async Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromMinutes(2));
+        return await _client.Http.GetAsync(new Uri(url), cts.Token).ConfigureAwait(false);
+    }
 }

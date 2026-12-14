@@ -15,7 +15,7 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 
 ```json
 { "itemId": "…", "kind": "movie|series|season", "type": "Backdrop", "count": 3, "limit": null,
-  "source": "state|state+ranked|season|none|unknown",
+  "source": "state|state+ranked|override|override+ranked|season|none|unknown|unsupported",
   "images": [ { "url": "https://…", "path": "/x.jpg", "rank": 0, "width": 3840, "height": 2160, "provider": "TheMovieDb" } ] }
 ```
 
@@ -30,6 +30,7 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 ## /plugin/images?type=Primary (säsong)
 
 Tom lista om TMDB har en säsongsposter (då vinner TMDB). Annars TVDB:s säsongsposter, annars seriens poster.
+`source` är `tmdb-has-poster`, `tvdb-season`, `series-poster` eller `none`.
 Svaret cachas 12 timmar per säsong.
 
 ## Kontroll (`/plugin/check`)
