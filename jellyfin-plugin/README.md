@@ -20,12 +20,21 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
 ## Setup
 
 1. Backend: set `PICKER_KEY` in the container's environment.
-2. Unzip `BackdropPicker_<version>.zip` into a folder `BackdropPicker_<version>` in Jellyfin's
-   plugins folder and restart Jellyfin.
+2. Dashboard → Plugins → Repositories → add
+   `https://github.com/perlingon/media-backdrop-picker/releases/latest/download/manifest.json`.
+   Then install "Backdrop Picker" from the catalog and restart Jellyfin. Jellyfin offers updates
+   from the same repository. (Manual install still works: unzip `BackdropPicker_<version>.zip` into a
+   folder `BackdropPicker_<version>` in Jellyfin's plugins folder. Remove a manually installed
+   folder before installing from the repository.)
 3. Dashboard → Plugins → Backdrop Picker: backend URL and key.
 4. Each library → Manage library: under Image fetchers for Movies, Shows and Seasons, tick
    "Backdrop Picker" and move it first. Seasons: keep Primary on with TheMovieDb ticked.
 
-## Build
+## Build and release
 
 `sh package.sh` (needs the .NET 10 SDK) → `dist/BackdropPicker_<version>.zip`.
+
+To publish a version, bump `VERSION` (and the changelog line in `package.sh`) and merge to main.
+The *Plugin* workflow then creates the release `plugin-v<version>` with the zip and a
+`manifest.json` (`manifest.py`) that lists the new version first and all earlier ones after it.
+A version that is already released is not published again.
