@@ -298,6 +298,64 @@ async function runBatch() {
   console.log(`Batch klar: ${job.done}/${job.total}`);
 }
 
+// ---------- Återställ val för titlar markerade som klara ----------
+// Titlar som markerats klara utan att väljaren har ett sparat val: Jellyfin har de godkända bilderna,
+// men state vet inte vilka de är. Jobbet matchar Jellyfins nuvarande backdrops mot kandidaterna
+// (TMDB + övriga providers) via matcherns /dupes och sparar träffarna som val. Bilderna i Jellyfin rörs inte.
+// POST /api/recover-reviewed (torrkörning) eller ?apply=1 (skriver state); GET /api/recover-reviewed = status.
+let recover = { running: false, done: 0, total: 0, apply: false, log: [], matched: [], unmatched: [] };
+async function recoverOne(it) {
+  const jfb = await backdropsOf(it.id);
+  if (!jfb.length) return { status: 'unmatched', why: 'inga backdrops i Jellyfin' };
+  const extra = await Promise.race([extraBackdrops(it), sleep(20000).then(() => [])]);
+  const d = await tmdbImages(tmdbType(it), it.tmdb, 'null,en,sv').catch(() => ({}));
+  const cands = [...(d.backdrops || []), ...extra]
+    .map(b => ({ path: b.file_path, lang: b.iso_639_1 ?? null, w: b.width || 0, small: /^https?:/.test(b.file_path) ? (b.thumb || b.file_path) : tmdbImg(b.file_path, 'w300') }))
+    .slice(0, 240 - jfb.length);
+  if (!cands.length) return { status: 'unmatched', why: 'inga kandidater' };
+  const urls = [...jfb.map(b => media.imageUrl(it.id, 'Backdrop', b.index, { tag: b.tag, maxWidth: 500 })), ...cands.map(c => c.small)];
+  const r = await fetch(MATCHER + '/dupes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ urls, min: DUP_MIN }), signal: AbortSignal.timeout(600000) });
+  if (!r.ok) throw new Error('matcher ' + r.status);
+  const groups = (await r.json()).groups || [];
+  const n = jfb.length, paths = [];
+  for (let k = 0; k < n; k++) {
+    const g = groups.find(x => x.includes(k));
+    const hits = (g || []).filter(i => i >= n).map(i => cands[i - n])
+      .sort((a, b) => ((a.lang === null ? 0 : 1) - (b.lang === null ? 0 : 1)) || (b.w - a.w));
+    if (!hits.length) { if (k === 0) return { status: 'unmatched', why: 'backdrop 0 hittades inte bland kandidaterna' }; continue; }
+    if (!paths.includes(hits[0].path)) paths.push(hits[0].path);
+  }
+  return { status: 'matched', paths, of: n };
+}
+async function runRecover(apply) {
+  if (recover.running) return;
+  recover = { running: true, done: 0, total: 0, apply, log: [], matched: [], unmatched: [], started: Date.now() };
+  try {
+    const items = await getItems(true), state = load(STATE), rev = load(REVF), ovr = load(OVRF);
+    const todo = items.filter(it => rev[it.id] && !Array.isArray(state[it.id]) && state[it.id] !== 'none' && !overrideFor(it, ovr));
+    recover.total = todo.length;
+    for (const it of todo) {
+      const label = `${it.name}${it.year ? ` (${it.year})` : ''}`;
+      try {
+        if (!it.tmdb) { recover.unmatched.push({ id: it.id, name: label, why: 'saknar TMDB-id' }); continue; }
+        const r = await recoverOne(it);
+        if (r.status === 'matched') {
+          recover.matched.push({ id: it.id, name: label, paths: r.paths, of: r.of });
+          recover.log.push(`✔ ${label}: ${r.paths.length} av ${r.of}`);
+          if (apply) setState(it.id, r.paths);
+        } else {
+          recover.unmatched.push({ id: it.id, name: label, why: r.why });
+          recover.log.push(`– ${label}: ${r.why}`);
+        }
+      } catch (e) { recover.unmatched.push({ id: it.id, name: label, why: e.message }); recover.log.push(`✘ ${label}: ${e.message}`); }
+      finally { recover.done++; }
+    }
+  } catch (e) { recover.log.push('Fel: ' + e.message); }
+  recover.running = false; recover.finished = Date.now();
+  console.log(`Återställning ${apply ? '' : '(torrkörning) '}klar: ${recover.matched.length} matchade, ${recover.unmatched.length} utan träff`);
+}
+
 // ---------- Säsonger ----------
 async function seasonsOf(seriesId) {
   return (await media.listItems({ seriesId })).map(x => ({ id: x.id, name: x.name, index: x.index ?? 0,
@@ -965,6 +1023,8 @@ http.createServer(async (req, res) => {
     if (p === '/api/status') return send(res, 200, { ...job, warm });
     if (p === '/api/warm' && req.method === 'POST') { runWarm(); return send(res, 202, { started: true }); }
     if (p === '/api/run' && req.method === 'POST') { runBatch(); return send(res, 202, { started: true }); }
+    if (p === '/api/recover-reviewed' && req.method === 'POST') { runRecover(u.searchParams.get('apply') === '1'); return send(res, 202, { started: true }); }
+    if (p === '/api/recover-reviewed' && req.method === 'GET') return send(res, 200, recover);
 
     // Proxad bild ur Jellyfin (funkar även via Tailscale): /img/<id>/<index>
     let m = p.match(/^\/img\/([0-9a-f]+)(?:\/(\d+))?$/);

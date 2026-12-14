@@ -48,3 +48,15 @@ All kontakt med mediaservern går via `adapters/` (`MediaServerAdapter`, se `ada
 - `MEDIA_SERVER` – `jellyfin` (standard)
 - `RANKED_MAX` – hur många rangordnade bilder som sparas per titel (30)
 - `DEVICE_NAME` – enhetsnamn i Jellyfins auth-header (`picker`)
+
+## Engångsjobb: återställ val för titlar markerade som klara
+
+Titlar som markerats klara utan sparat val skulle annars få `unknown` och tappa sina godkända bilder
+vid "Replace all images". Jobbet matchar Jellyfins nuvarande backdrops mot kandidaterna via matcherns
+`/dupes` och sparar träffarna i state. Bilderna i Jellyfin rörs inte.
+
+- `POST /api/recover-reviewed` – torrkörning (skriver inget)
+- `POST /api/recover-reviewed?apply=1` – skriver träffarna till `textless-backdrops-state.json`
+- `GET /api/recover-reviewed` – status, `matched` och `unmatched` (med orsak)
+
+En titel räknas som matchad bara om backdrop 0 hittas bland kandidaterna.
