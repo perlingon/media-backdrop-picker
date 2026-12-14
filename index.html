@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backdrop-väljare</title>
+<style>
+  :root{--bg:#101014;--panel:#18181f;--line:#2a2a35;--text:#e8e8ee;--muted:#8d8d9c;--accent:#7aa2ff;--ok:#5fd38d;--warn:#e6b450;--bad:#ff6b6b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+  header h1{font-size:16px;margin:0 8px 0 0;font-weight:600}
+  button{background:#262633;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
+  button:hover:not(:disabled){border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#0b0b10;border-color:var(--accent);font-weight:600}
+  button:disabled{opacity:.45;cursor:default}
+  #jobinfo{color:var(--muted);font-size:13px}
+  main{display:grid;grid-template-columns:340px 1fr;height:calc(100vh - 57px)}
+  #side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  #filters{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+  input,select{background:#0c0c11;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-width:0}
+  #q{flex:1}
+  #list{overflow:auto;flex:1}
+  .row{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #1c1c24;cursor:pointer}
+  .row:hover{background:#1c1c26}.row.sel{background:#22263a}
+  .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .y{color:var(--muted);font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .s-done{background:var(--ok)}.s-pending{background:var(--muted)}.s-none{background:var(--warn)}.s-noid{background:var(--bad)}
+  .s-busy{background:var(--accent);animation:pulse 1s infinite alternate}
+  @keyframes pulse{from{opacity:.3}to{opacity:1}}
+  .pin{font-size:12px}
+  .chk{color:var(--ok);font-weight:700;font-size:13px}
+  button.done{border-color:var(--ok);color:var(--ok)}
+  #count{padding:6px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+  #detail{overflow:auto;padding:20px;min-width:0}
+  .empty{color:var(--muted);text-align:center;padding:30px 10px}
+  .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+  .head h2{margin:0;font-size:20px;margin-right:4px}
+  .tag{font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .compare{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:10px}
+  .pane h3{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .frame{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#0c0c11;aspect-ratio:16/9}
+  .frame img{width:100%;height:100%;object-fit:cover;display:block}
+  .frame .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  .frame .badges{position:absolute;left:8px;top:8px}
+  .overlay{position:absolute;inset:0;background:rgba(10,10,16,.72);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:12px}
+  .spin{width:26px;height:26px;border:3px solid #3a3a4a;border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .thumbs{display:flex;gap:6px;margin-top:6px}
+  .thumbs img{width:88px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+  .info{color:var(--muted);font-size:12px;margin-top:6px;min-height:18px}
+  .actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .hint{color:var(--muted);font-size:13px;margin:16px 0 10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+  .card{position:relative;border-radius:10px;overflow:hidden;border:2px solid transparent;background:#0c0c11;cursor:pointer;aspect-ratio:16/9}
+  .card img{width:100%;height:100%;object-fit:cover;display:block}
+  .card:hover{border-color:#4a5a88}
+  .card.first{border-color:var(--ok)}
+  .card.pinned{border-color:var(--warn)}
+  .card.preview{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+  .badges{position:absolute;left:6px;top:6px;display:flex;gap:4px;flex-wrap:wrap}
+  .b{font-size:11px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff}
+  .b.tl{background:rgba(40,120,70,.9)}.b.lang{background:rgba(150,60,60,.9)}.b.cur{background:rgba(40,110,60,.95)}.b.pin{background:rgba(160,110,20,.95)}
+  .meta{position:absolute;right:6px;bottom:6px}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#262633;border:1px solid var(--line);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+  #toast.show{opacity:1}
+  @media (max-width:1000px){ .compare{grid-template-columns:1fr} }
+  @media (max-width:800px){
+    main{grid-template-columns:1fr;height:auto}
+    #side{border-right:0;border-bottom:1px solid var(--line);max-height:45vh}
+    #detail{padding:16px}
+  }
+  .seasons{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
+  .seasons .shead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .seasons .shead h3{margin:0;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;flex:1}
+  .srow{display:grid;grid-template-columns:52px 150px 1fr auto auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .srow .sframe{aspect-ratio:16/9;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:#0c0c11;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px}
+  .srow .sframe img{width:100%;height:100%;object-fit:cover}
+  .scands{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;padding:6px 0 4px}
+  .scands .card{cursor:pointer}
+  .scands .card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+  .scands .shd{grid-column:1/-1;display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .scands .more{grid-column:1/-1;justify-self:start}
+  .seasons .shead button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
+  .srow .sposter{width:52px;aspect-ratio:2/3;border-radius:4px;overflow:hidden;border:1px solid var(--line);background:#0c0c11;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px}
+  .srow .sposter img{width:100%;height:100%;object-fit:cover}
+  .scands .card.ref{cursor:default;outline:1px dashed var(--muted)}
+  .scands .card.ref img{object-fit:contain;background:#000}
+  .scands.posters{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+  .scands.posters .card img{aspect-ratio:2/3;object-fit:cover}
+  .scands.posters .card{position:relative}
+  .scands.posters .card .allbtn{position:absolute;top:6px;right:6px;font-size:11px;padding:3px 7px;opacity:0;transition:opacity .15s}
+  .scands.posters .card:hover .allbtn{opacity:1}
+  .scands .card{position:relative}
+  .scands .card.used{outline:2px solid #e6a23c}
+  .scands .b.used{background:#e6a23c;color:#111}
+  .scands .card .ask{position:absolute;inset:0;background:rgba(0,0,0,.86);display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:8px;text-align:center;font-size:12px;z-index:2}
+  .scands .card .ask button{font-size:12px;padding:4px 10px}
+  .srow .sposter{cursor:zoom-in}
+  .srow .sposter.open{outline:2px solid var(--accent)}
+  .pzoom{position:fixed;z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:0 18px 50px rgba(0,0,0,.6);cursor:zoom-out}
+  .pzoom img{display:block;height:min(72vh,640px);width:auto;aspect-ratio:2/3;object-fit:contain;border-radius:6px;background:var(--bg)}
+  .pzoom .pzcap{margin-top:8px;font-size:12px;color:var(--muted);text-align:center}
+  details.more-bd{margin-top:10px}
+  details.more-bd>summary{cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:6px 0;list-style:none}
+  details.more-bd>summary::before{content:'▸ ';}
+  details.more-bd[open]>summary::before{content:'▾ ';}
+  details.more-bd>.grid{margin-top:8px}
+  .scands.posters{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+  .scands.posters .card{aspect-ratio:2/3}
+  .scands.posters .card img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover}
+  .srow .sframe{cursor:zoom-in}
+  .srow .sframe.open{outline:2px solid var(--accent)}
+  .pzoom.wide img{height:auto;width:min(78vw,960px);aspect-ratio:16/9;object-fit:contain}
+  .scands:not(.posters){grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+  .scands .b.wide{background:var(--accent);color:#fff}
+  .b.seasonal{background:#6b4fa3;color:#fff}
+  .b.episode{background:#4b4f5c;color:#fff}
+  .b.keyart{background:#c9a227;color:#111}
+  details.text-bd{margin-top:14px;padding-left:10px;border-left:2px solid #333}
+  .hint.pending{color:var(--warn)}
+  .dots span{opacity:0;animation:dot1 1.4s step-end infinite}
+  .dots span:nth-child(2){animation-name:dot2}
+  .dots span:nth-child(3){animation-name:dot3}
+  @keyframes dot1{0%{opacity:0}25%{opacity:1}}
+  @keyframes dot2{0%{opacity:0}50%{opacity:1}}
+  @keyframes dot3{0%{opacity:0}75%{opacity:1}}
+  .steps{margin:4px 0 10px;font-size:13px;color:var(--warn)}
+  .steps .step{padding:1px 0}
+  .steps .done,.steps .sub{color:var(--muted)}
+  .steps .sub{font-size:12px;margin-top:2px}
+  .sgap{height:32px}
+  .b.src{background:#2d5f8a;color:#fff}
+  .pane{min-width:0}
+  .thumbs{flex-wrap:wrap;overflow:hidden}
+  .thumbs .more-th{display:flex;align-items:center;justify-content:center;width:88px;aspect-ratio:16/9;border-radius:6px;border:1px solid var(--line);color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Backdrop-väljare</h1>
+  <button id="run" class="primary">Kör för nya titlar</button>
+  <button id="reload">Uppdatera listan</button>
+  <span id="jobinfo"></span>
+</header>
+<main>
+  <section id="side">
+    <div id="filters">
+      <input id="q" placeholder="Sök titel…">
+      <select id="f">
+        <option value="all">Alla</option>
+        <option value="Movie">Filmer</option>
+        <option value="Series">Serier</option>
+        <option value="todo">Ej granskade</option>
+        <option value="reviewed">Granskade</option>
+        <option value="override">Med override</option>
+        <option value="pending">Ej körda</option>
+        <option value="none">Ingen textlös</option>
+      </select>
+    </div>
+    <div id="list"></div>
+    <div id="count"></div>
+  </section>
+  <section id="detail"><div class="empty">Välj en film eller serie i listan.</div></section>
+</main>
+<div id="toast"></div>
+<script>
+var textBdOpen=null;
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+let items = [], selected = null, detail = null, preview = null, shownIds = [];
+const IMG = 'https://image.tmdb.org/t/p/';
+const statusText = {done:'klar', pending:'ej körd', none:'ingen textlös', noid:'saknar TMDB-id'};
+
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2800); }
+async function api(url, opts={}){ const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts}); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j; }
+
+// ---------- Lista ----------
+async function loadItems(refresh){ items = await api('/api/items'+(refresh?'?refresh':'')); renderList(); }
+function renderList(){
+  const q=$('#q').value.trim().toLowerCase(), f=$('#f').value;
+  const list=$('#list'); list.innerHTML='';
+  const shown = items.filter(it=>{
+    if(q && !it.name.toLowerCase().includes(q)) return false;
+    if(f==='Movie'||f==='Series') return it.type===f;
+    if(f==='override') return it.override;
+    if(f==='todo') return !it.reviewed;
+    if(f==='reviewed') return it.reviewed;
+    if(f==='pending'||f==='none') return it.status===f;
+    return true;
+  });
+  shownIds = shown.map(i=>i.id);
+  for(const it of shown){
+    const row=el('div','row'+(selected===it.id?' sel':''));
+    const dot=el('span','dot s-'+(it.busy?'busy':it.status)); dot.title=it.busy?'uppdateras…':statusText[it.status];
+    row.append(dot, el('span','t',it.name));
+    if(it.override){ const p=el('span','pin','📌'); p.title='Har override'; row.append(p); }
+    if(it.reviewed){ const c=el('span','chk','✓'); c.title='Markerad som klar'; row.append(c); }
+    row.append(el('span','y',[it.type==='Series'?'Serie':null,it.year].filter(Boolean).join(' · ')));
+    row.onclick=()=>select(it.id);
+    list.append(row);
+  }
+  $('#count').innerHTML = `${shown.length} av ${items.length} · ${items.filter(i=>i.reviewed).length} granskade · <span style="color:var(--ok)">●</span> klar <span style="color:var(--muted)">●</span> ej körd <span style="color:var(--warn)">●</span> ingen textlös <span style="color:var(--bad)">●</span> saknar TMDB-id`;
+}
+
+// ---------- Detalj ----------
+const DOTS='<span class="dots"><span>.</span><span>.</span><span>.</span></span>';
+const STEP={text:'Letar efter text i bilderna',dubbletter:'Rensar ut dubbletter',avsnitt:'Letar efter avsnittsbilder',personer:'Räknar personer',
+  nyckelbilder:'Jämför med seriens affischer','säsonger':'Jämför med säsongsaffischerna'};
+const stepsSeen={};
+async function select(id){
+  selected=id; preview=null; renderList();
+  const d=$('#detail'); d.innerHTML='<div class="empty">Hämtar bilder från TMDB'+DOTS+'</div>';
+  try{ detail=await api('/api/item/'+id+'?quick'); renderDetail(); if(detail.busy) watchBusy(id); if(detail.pending&&detail.pending.length) refineDetail(id); }
+  catch(e){ d.innerHTML=''; d.append(el('div','empty','Fel: '+e.message)); }
+}
+const langBadge = b => el('span','b '+(b.lang?'lang':'tl'), b.lang?('text: '+b.lang):'textlös');
+
+let refineToken=0;
+function refineDetail(id){
+  const tok=++refineToken; let n=0, last=JSON.stringify([detail.backdrops,detail.pending]);
+  const tick=async()=>{
+    if(tok!==refineToken||selected!==id) return;
+    const r=await api('/api/item/'+id+'?quick').catch(()=>null);
+    if(tok!==refineToken||selected!==id) return;
+    if(r){
+      const now=JSON.stringify([r.backdrops,r.pending]);
+      if(now!==last){ last=now; detail=r; const dEl=$('#detail'), st=dEl.scrollTop, wy=window.scrollY; renderDetail(); dEl.scrollTop=st; window.scrollTo(0,wy); }
+    }
+    if(!r||(r.pending&&r.pending.length)) { if(++n<150) setTimeout(tick,4000); }
+  };
+  setTimeout(tick,3000);
+}
+function renderDetail(){
+  const it=detail, d=$('#detail'); d.innerHTML='';
+  // Rubrik + knappar
+  const head=el('div','head');
+  head.append(el('h2',null,it.name+(it.year?` (${it.year})`:'')), el('span','tag',it.type==='Series'?'Serie':'Film'));
+  if(it.override){
+    const b=el('button',null,'Ta bort override'); b.disabled=it.busy; b.title='Gå tillbaka till automatiskt val (bästa textlösa)';
+    b.onclick=()=>act('DELETE','/override',null,'Override borttagen'); head.append(b);
+  } else {
+    const b=el('button',null,'Kör automatiskt val'); b.disabled=it.busy;
+    b.onclick=()=>act('POST','/apply',null,'Automatiskt val klart'); head.append(b);
+  }
+  const rv=el('button', it.reviewed?'done':'primary', it.reviewed?'✓ Klar – ångra':'Markera som klar');
+  rv.title = it.reviewed ? 'Ta bort klar-markeringen' : 'Behåll nuvarande backdrop, hoppa över titeln vid körningar och gå till nästa';
+  rv.onclick=()=>markReviewed(!it.reviewed);
+  head.append(rv);
+  d.append(head);
+
+  // Jämförelse: nuvarande vs förhandsvisning
+  const cmp=el('div','compare');
+
+  const left=el('div','pane'); left.append(el('h3',null,'Nu i Jellyfin'));
+  const lf=el('div','frame');
+  if(it.jfCount){
+    const img=el('img'); img.src=`/img/${it.id}/0?w=1280&tag=${it.jfBackdrops[0]?.tag||''}`; img.alt='Nuvarande backdrop';
+    img.onerror=()=>{ lf.innerHTML=''; lf.append(el('div','empty','Kunde inte visa bilden')); };
+    lf.append(img);
+    const cur=it.backdrops.find(b=>b.path===it.current[0]);
+    if(cur){ const bd=el('div','badges'); bd.append(langBadge(cur)); if(it.override===cur.path) bd.append(el('span','b pin','📌 override')); lf.append(bd); }
+  } else lf.append(el('div','empty','Ingen backdrop i Jellyfin'));
+  if(it.busy){ const o=el('div','overlay'); o.append(el('div','spin'), el('div',null,'Uppdaterar i Jellyfin…'), el('div','info','Du kan välja andra titlar under tiden.')); lf.append(o); }
+  left.append(lf);
+  if(it.jfCount>1){
+    const th=el('div','thumbs');
+    for(const b of it.jfBackdrops.slice(1,7)){ const t=el('img'); t.src=`/img/${it.id}/${b.index}?w=200&tag=${b.tag}`; t.title=`Backdrop ${b.index+1}`; th.append(t); }
+    if(it.jfBackdrops.length>7) th.append(el('span','more-th','+'+(it.jfBackdrops.length-7)));
+    left.append(th);
+  }
+  left.append(el('div','info', it.jfCount ? (it.current.length ? `${it.jfCount} backdrops · satta av backdrop-väljaren` : `${it.jfCount} backdrops · från Jellyfins egen hämtning (kan innehålla text)`) : ''));
+
+  const right=el('div','pane'); right.append(el('h3',null,'Förhandsvisning'));
+  const rf=el('div','frame');
+  if(preview){
+    const img=el('img'); img.src=/^https?:/.test(preview.path)?preview.path:IMG+'w1280'+preview.path; img.alt='Förhandsvisning'; rf.append(img);
+    const bd=el('div','badges'); bd.append(langBadge(preview)); rf.append(bd);
+  } else rf.append(el('div','empty','Klicka på en bild nedan för att förhandsgranska den här'));
+  right.append(rf);
+  right.append(el('div','info', preview ? `${preview.w}×${preview.h} · ${preview.votes} röster på TMDB` : ''));
+  const acts=el('div','actions');
+  const saveBtn=el('button','primary','Spara som första backdrop');
+  const isSame = preview && (it.override===preview.path || (!it.override && it.current[0]===preview.path));
+  saveBtn.disabled = !preview || isSame || it.busy;
+  if(isSame) saveBtn.textContent='Redan vald';
+  saveBtn.onclick=()=>act('POST','/override',{path:preview.path},'Sparad som första backdrop');
+  const cancel=el('button',null,'Avbryt'); cancel.disabled=!preview; cancel.onclick=()=>{ preview=null; renderDetail(); };
+  acts.append(saveBtn,cancel); right.append(acts);
+
+  cmp.append(left,right); d.append(cmp);
+
+  // Alla alternativ
+  if(it.pending&&it.pending.length){
+    const seen=stepsSeen[it.id]=stepsSeen[it.id]||[]; it.pending.forEach(p=>{ if(!seen.includes(p)) seen.push(p); });
+    const box=el('div','steps');
+    seen.forEach(p=>{ const r=el('div','step'+(it.pending.includes(p)?'':' done'));
+      r.innerHTML=it.pending.includes(p)?(STEP[p]||p)+DOTS:'✓ '+(STEP[p]||p); box.append(r); });
+    box.append(el('div','step sub','Ordningen uppdateras av sig själv när allt är klart.'));
+    d.append(box);
+  } else delete stepsSeen[it.id];
+  d.append(el('div','hint','Alla backdrops på TMDB – textlösa först. Klicka för att förhandsgranska; inget ändras förrän du sparar.'));
+  if(!it.backdrops.length){ d.append(el('div','empty','TMDB har inga backdrops för den här titeln.')); if(it.type==='Series') d.append(seasonSection(it)); return; }
+  const SHOW=8;
+  const grid=el('div','grid'), restGrid=el('div','grid'), textGrid=el('div','grid'); let nRest=0, nText=0;
+  it.backdrops.forEach((b,bi)=>{
+    const c=el('div','card');
+    if(preview && preview.path===b.path) c.classList.add('preview');
+    else if(it.override===b.path) c.classList.add('pinned');
+    else if(it.current[0]===b.path) c.classList.add('first');
+    const img=el('img'); img.loading='lazy'; img.src=b.thumb||(/^https?:/.test(b.path)?b.path:IMG+'w500'+b.path); img.alt='';
+    const badges=el('div','badges'); badges.append(langBadge(b));
+    if(b.textGuess){ badges.lastChild.textContent='textlös?'; badges.lastChild.title='Märkt med språk på TMDB, men ingen text hittades i bilden'; }
+    if(b.provider) badges.append(el('span','b src',b.provider));
+    if(b.keyart) badges.append(el('span','b keyart','Nyckelbild'));
+    if(b.episode) badges.append(el('span','b episode',b.episode));
+    if(b.seasons) badges.append(el('span','b seasonal',(b.seasons.length>2?'Säsong '+b.seasons.length+' st':b.seasons.join(', '))));
+    if(it.override===b.path) badges.append(el('span','b pin','📌 override'));
+    else if(it.current.includes(b.path)) badges.append(el('span','b cur', it.current[0]===b.path?'nu #1':'i Jellyfin'));
+    const meta=el('div','meta'); const ownV=(b.groupVotes??b.votes)-(b.textVotes||0); meta.append(el('span','b',`${ownV} röster${b.dups?' totalt':''}${b.textVotes?' + '+b.textVotes+' från textversion':''} · ${b.w?b.w+'px':'storlek okänd'}${b.dups?' · +'+b.dups+' lika':''}`));
+    c.append(img,badges,meta);
+    c.onclick=()=>{ preview=b; renderDetail(); };
+    if(bi<SHOW) grid.append(c); else if(b.lang===null){ restGrid.append(c); nRest++; } else { textGrid.append(c); nText++; }
+  });
+  d.append(grid);
+  if(it.backdrops.length>SHOW){
+    const det=el('details','more-bd');
+    // stays open while you click around in the same title (the view re-renders on every preview)
+    det.open=moreBdOpen===it.id || it.backdrops.slice(SHOW).some(b=>preview&&preview.path===b.path);
+    det.append(el('summary',null,`Visa fler backdrops (${nRest}${nText?' + '+nText+' med text':''})`));
+    if(nRest) det.append(restGrid);
+    if(nText){
+      const tdet=el('details','more-bd text-bd');
+      tdet.open=textBdOpen===it.id || it.backdrops.slice(SHOW).some(b=>b.lang!==null&&preview&&preview.path===b.path);
+      tdet.append(el('summary',null,`Med text (${nText})`), textGrid);
+      tdet.ontoggle=()=>{ textBdOpen=tdet.open?it.id:null; };
+      det.append(tdet);
+    }
+    det.ontoggle=()=>{ moreBdOpen=det.open?it.id:null; };
+    d.append(det);
+  }
+  if(it.type==='Series') d.append(seasonSection(it));
+}
+var moreBdOpen=null;
+
+// ---------- Säsongsbackdrops ----------
+const smallUrl = c => c.thumb || c.url.replace('/t/p/original/','/t/p/w300/').replace('/fanart/','/preview/');
+const posterThumb=b=>/\/t\/p\/[^/]+\//.test(b.url)?b.url.replace(/\/t\/p\/[^/]+\//,'/t/p/w500/'):(b.url.includes('/fanart/')?b.url:smallUrl(b));
+// Sök och byt säsongsaffisch – sorterat efter hur väl stilen går igen i övriga säsonger
+async function togglePosters(row,se,btn,rerender,seriesId){
+  if(row._popen){ row._popen.remove(); row._popen=null; btn.textContent='Affisch…'; return; }
+  const box=el('div','scands posters'); box.append(el('div','empty','Söker affischer och jämför stilen mellan säsongerna… (första gången per serie kan ta en stund)')); row.append(box); row._popen=box; btn.textContent='Stäng';
+  let c; try{ c=await api('/api/season/'+se.id+'/posters'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
+  box.innerHTML='';
+  if(!c.length){ box.append(el('div','empty','Inga affischer hittades för säsongen')); return; }
+  const hasSet=c.some(x=>x.set!=null);
+  const hd=el('div','shd'); hd.append(el('span',null,hasSet?'Sorterat efter hur väl stilen går igen i övriga säsonger':'Affischer'), el('span','tag',String(c.length))); box.append(hd);
+  const mk=b=>{ const card=el('div','card'); const img=el('img'); img.loading='lazy'; img.src=posterThumb(b); img.alt='';
+    const meta=el('div','meta'); meta.append(el('span','b',`${b.set!=null?'stil '+Math.round(b.set*100)+'% · ':''}${b.provider}${b.lang?' · '+b.lang:''}${b.votes&&b.provider==='Fanart'?' · ♥ '+b.votes:''}`));
+    card.append(img,meta);
+    card.onclick=async()=>{ box.style.opacity=.5;
+      try{ await api('/api/season/'+se.id+'/poster',{method:'POST',body:JSON.stringify({url:b.url})}); toast(se.name+': affisch sparad'); rerender(); }
+      catch(e){ toast('Fel: '+e.message); box.style.opacity=1; } };
+    if(hasSet&&seriesId&&b.seasons>1){
+      const all=el('button','allbtn','Alla säsonger'); all.title='Använd den här affischen här och den mest lika affischen i varje annan säsong';
+      all.onclick=async ev=>{ ev.stopPropagation(); box.style.opacity=.5;
+        try{ const r=await api('/api/item/'+seriesId+'/posterset/apply',{method:'POST',body:JSON.stringify({url:b.url})}); toast(`Bytte affisch på ${r.applied} säsonger`); rerender(); }
+        catch(e){ toast('Fel: '+e.message); box.style.opacity=1; } };
+      card.append(all);
+    }
+    return card; };
+  const limit=18;
+  c.slice(0,limit).forEach(b=>box.append(mk(b)));
+  if(c.length>limit){ const more=el('button','more','Visa alla '+c.length);
+    more.onclick=()=>{ c.slice(limit).forEach(b=>box.insertBefore(mk(b),more)); more.remove(); }; box.append(more); }
+}
+// Stor säsongsaffisch i en liten mörk panel bredvid raden
+let pzoom=null;
+function closePosterZoom(){ if(pzoom){ pzoom.el.remove(); pzoom.src.classList.remove('open'); pzoom=null; } }
+function backdropZoom(src,se){
+  const same=pzoom&&pzoom.src===src; closePosterZoom(); if(same) return;
+  const box=el('div','pzoom wide'); const img=el('img'); img.alt=''; img.src=`/img/${se.id}/0?w=1280&tag=${se.tag}`;
+  box.append(img, el('div','pzcap',se.name+' · backdrop')); box.onclick=ev=>{ ev.stopPropagation(); closePosterZoom(); };
+  document.body.append(box); src.classList.add('open'); pzoom={el:box,src};
+  const place=()=>{ const r=src.getBoundingClientRect(), bw=box.offsetWidth, bh=box.offsetHeight;
+    let left=r.right+14; if(left+bw>innerWidth-10) left=Math.max(10,Math.min(r.left-bw-14,innerWidth-bw-10));
+    const top=Math.min(Math.max(10,r.top+r.height/2-bh/2),innerHeight-bh-10);
+    box.style.left=Math.max(10,left)+'px'; box.style.top=Math.max(10,top)+'px'; };
+  place(); img.onload=place;
+}
+function posterZoom(src,se){
+  const same=pzoom&&pzoom.src===src; closePosterZoom(); if(same) return;
+  const box=el('div','pzoom'); const img=el('img'); img.alt=''; img.src=`/poster/${se.id}?h=1000&tag=${se.poster}`;
+  box.append(img, el('div','pzcap',se.name)); box.onclick=ev=>{ ev.stopPropagation(); closePosterZoom(); };
+  document.body.append(box); src.classList.add('open'); pzoom={el:box,src};
+  const place=()=>{ const r=src.getBoundingClientRect(), bw=box.offsetWidth, bh=box.offsetHeight;
+    let left=r.right+14; if(left+bw>innerWidth-10) left=Math.max(10,r.left-bw-14);
+    const top=Math.min(Math.max(10,r.top+r.height/2-bh/2),innerHeight-bh-10);
+    box.style.left=left+'px'; box.style.top=Math.max(10,top)+'px'; };
+  place(); img.onload=place;
+}
+document.addEventListener('click',()=>closePosterZoom());
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePosterZoom(); });
+addEventListener('scroll',()=>closePosterZoom(),{passive:true});
+function seasonSection(it){
+  const sec=el('div','seasons');
+  const head=el('div','shead'); head.append(el('h3',null,'Säsonger'));
+  const fill=el('button',null,'Fyll saknade'); fill.title='Ge varje säsong utan backdrop den bästa träffen (textlösa först)';
+  const clr=el('button',null,'Rensa alla'); clr.title='Ta bort backdrops från alla säsonger i serien';
+  head.append(fill,clr); sec.append(head);
+  const body=el('div'); { const e0=el('div','empty'); e0.innerHTML='Hämtar säsonger'+DOTS; body.append(e0); } sec.append(body);
+  const render=async()=>{
+    let list; try{ list=await api('/api/item/'+it.id+'/seasons'); }catch(e){ body.innerHTML=''; body.append(el('div','empty','Fel: '+e.message)); return; }
+    if(detail?.id!==it.id) return;
+    body.innerHTML='';
+    if(!list.length){ body.append(el('div','empty','Inga säsonger')); return; }
+    const SPEC=x=>!/^(season|säsong|series|serie|staffel|saison|temporada|sæson|sesong)\s*\d+$/i.test(String(x.name||'').trim());
+    list=[...list.filter(x=>!SPEC(x)),...list.filter(SPEC)]; let gapDone=false;
+    for(const se of list){
+      if(!gapDone&&SPEC(se)&&list.some(x=>!SPEC(x))){ gapDone=true; body.append(el('div','sgap')); }
+      const row=el('div','srow');
+      const fr=el('div','sframe');
+      if(se.backdrops){ const img=el('img'); img.src=`/img/${se.id}/0?w=200&tag=${se.tag}`; fr.append(img); fr.onclick=ev=>{ ev.stopPropagation(); backdropZoom(fr,se); }; } else fr.textContent='Ingen backdrop';
+      const name=el('div',null,se.name); name.append(el('div','info', se.backdrops?`${se.backdrops} backdrop${se.backdrops>1?'s':''}`:''));
+      const pick=el('button',null,'Välj…');
+      const pv=el('div','sposter'); if(se.poster){ const pi=el('img'); pi.src=`/poster/${se.id}?h=180&tag=${se.poster}`; pi.alt=''; pv.append(pi); } else pv.textContent='–';
+      if(se.poster) pv.onclick=ev=>{ ev.stopPropagation(); posterZoom(pv,se); };
+      const pbtn=el('button',null,'Affisch…'); pbtn.title='Sök och byt säsongsaffisch';
+      row.append(pv,fr,name,pick,pbtn); body.append(row);
+      pbtn.onclick=()=>togglePosters(row,se,pbtn,render,it.id);
+      pick.onclick=async()=>{
+        if(row._open){ row._open.remove(); row._open=null; pick.textContent='Välj…'; return; }
+        const box=el('div','scands'); box.append(el('div','empty','Söker och jämför med säsongsaffischen… (första gången per serie kan ta en halv minut)')); row.append(box); row._open=box; pick.textContent='Stäng';
+        let c; try{ c=await api('/api/season/'+se.id+'/candidates'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
+        box.innerHTML='';
+        if(!c.length){ box.append(el('div','empty','Inga backdrops hittades för säsongen')); return; }
+        const mk=b=>{
+          const card=el('div','card'); const img=el('img'); img.loading='lazy'; img.src=smallUrl(b); img.alt='';
+          const badges=el('div','badges'); badges.append(el('span','b '+(b.lang?'lang':'tl'), b.lang?('text: '+b.lang):'textlös'));
+          const meta=el('div','meta'); meta.append(el('span','b',`${b.match?'✓ '+b.match+' · ':''}${b.label&&b.group!=='fanart'?b.label+' · ':(b.group==='fanart'&&b.label!=='Alla säsonger'?b.label+' · ':'')}${b.provider}${b.votes&&b.provider==='Fanart'?' · ♥ '+b.votes:''}${b.dups?' · +'+b.dups+' lika':''}`));
+          if(b.match) card.classList.add('preview'); else if(b.group==='season') card.classList.add('first');
+          card.append(img,badges,meta);
+          const pick=async move=>{ box.style.opacity=.5;
+            try{ await api('/api/season/'+se.id+'/backdrop',{method:'POST',body:JSON.stringify({url:b.url,move})}); toast(se.name+(move?': backdrop flyttad hit':': backdrop sparad')); render(); }
+            catch(e){ toast('Fel: '+e.message); box.style.opacity=1; } };
+          if(b.widest) badges.append(el('span','b wide','Mest av bilden'));
+          if(b.usedBy){ card.classList.add('used'); badges.append(el('span','b used','Används: '+b.usedBy.map(x=>x.name).join(', '))); }
+          card.onclick=()=>{
+            if(!b.usedBy) return pick(false);
+            if(card.querySelector('.ask')) return;
+            const ask=el('div','ask'); ask.append(el('div',null,`Används redan för ${b.usedBy.map(x=>x.name).join(', ')}. Byta till ${se.name}?`));
+            const mv=el('button','primary','Flytta hit'), both=el('button',null,'Använd på båda'), no=el('button',null,'Avbryt');
+            mv.onclick=ev=>{ ev.stopPropagation(); pick(true); };
+            both.onclick=ev=>{ ev.stopPropagation(); pick(false); };
+            no.onclick=ev=>{ ev.stopPropagation(); ask.remove(); };
+            ask.append(mv,both,no); card.append(ask);
+          };
+          return card;
+        };
+        const refCard=()=>{ const card=el('div','card ref'); const img=el('img'); img.src=`/poster/${se.id}?h=400&tag=${se.poster}`; img.alt='';
+          const meta=el('div','meta'); meta.append(el('span','b','Säsongsaffisch')); card.append(img,meta); return card; };
+        if(se.poster&&!c.some(x=>x.match)){ const hd=el('div','shd'); hd.append(el('span',null,'Säsongsaffisch – inga backdrops matchade')); box.append(hd, refCard()); }
+        const SECTIONS=[
+          ['Samma bild som säsongsaffischen', x=>x.match, 999],
+          ['Märkt för '+se.name, x=>!x.match&&x.group==='season', 999],
+          ['Fanart · alla säsonger', x=>!x.match&&x.group==='fanart'&&x.label==='Alla säsonger', 8],
+          ['Fanart · märkta för andra säsonger', x=>!x.match&&x.group==='fanart'&&x.label!=='Alla säsonger', 4],
+          ['TMDB och övriga', x=>!x.match&&x.group==='series', 4],
+          ['Avsnittsbilder', x=>x.group==='still', 4],
+        ];
+        for(const [title,test,limit] of SECTIONS){
+          const list=c.filter(test); if(!list.length) continue;
+          const hd=el('div','shd'); hd.append(el('span',null,title), el('span','tag',String(list.length))); box.append(hd);
+          if(title==='Samma bild som säsongsaffischen'&&se.poster) box.append(refCard());
+          list.slice(0,limit).forEach(b=>box.append(mk(b)));
+          if(list.length>limit){
+            const more=el('button','more','Visa alla '+list.length); const anchor=more;
+            more.onclick=()=>{ list.slice(limit).forEach(b=>box.insertBefore(mk(b),anchor)); anchor.remove(); };
+            box.append(more);
+          }
+        }
+      };
+    }
+  };
+  fill.onclick=async()=>{ fill.disabled=true; fill.textContent='Fyller…';
+    try{ const r=await api('/api/item/'+it.id+'/seasons/fill',{method:'POST'}); toast(`${r.filled} säsonger fick backdrop${r.none?`, ${r.none} utan träffar`:''}`); render(); }
+    catch(e){ toast('Fel: '+e.message); }
+    fill.disabled=false; fill.textContent='Fyll saknade'; };
+  // Två klick: första klicket ber om bekräftelse i 4 sekunder
+  clr.onclick=async()=>{
+    if(!clr._armed){ clr._armed=true; clr.textContent='Säker? Klicka igen'; clr.classList.add('danger');
+      clr._t=setTimeout(()=>{ clr._armed=false; clr.textContent='Rensa alla'; clr.classList.remove('danger'); },4000); return; }
+    clearTimeout(clr._t); clr._armed=false; clr.disabled=true; clr.textContent='Rensar…';
+    try{ const r=await api('/api/item/'+it.id+'/seasons/clear',{method:'POST'}); toast(`Rensade ${r.cleared} säsong${r.cleared===1?'':'er'}`); render(); }
+    catch(e){ toast('Fel: '+e.message); }
+    clr.disabled=false; clr.textContent='Rensa alla'; clr.classList.remove('danger'); };
+  render();
+  return sec;
+}
+
+async function markReviewed(on){
+  const id=detail.id;
+  try{
+    await api(`/api/item/${id}/reviewed`,{method:on?'POST':'DELETE'});
+    const it=items.find(i=>i.id===id); if(it) it.reviewed=on;
+    if(on){
+      toast('Markerad som klar');
+      const pos=shownIds.indexOf(id);
+      renderList();
+      // gå vidare till nästa titel i (den filtrerade) listan
+      const next = shownIds[pos] === id ? shownIds[pos+1] : shownIds[pos];
+      if(next) return select(next);
+    } else toast('Klar-markering borttagen');
+    detail.reviewed=on; renderList(); renderDetail();
+  }catch(e){ toast('Fel: '+e.message); }
+}
+
+async function act(method, path, body, msg){
+  const id=detail.id;
+  try{
+    await api('/api/item/'+id+path,{method,body:body?JSON.stringify(body):undefined});
+    detail.busy=true; preview=null; renderDetail();
+    const it=items.find(i=>i.id===id); if(it){ it.busy=true; renderList(); }
+    watchBusy(id, msg);
+  }catch(e){ toast('Fel: '+e.message); }
+}
+
+// Följ ett bakgrundsjobb tills det är klart
+function watchBusy(id, msg){
+  const tick=async()=>{
+    const s=await api(`/api/item/${id}/busy`).catch(()=>null);
+    if(s && s.busy) return setTimeout(tick,1500);
+    if(s && s.last){
+      if(s.last.status==='error') toast('Fel: '+s.last.error);
+      else if(s.last.status==='none') toast('Inga textlösa backdrops att använda');
+      else if(msg) toast(msg);
+    }
+    await loadItems();
+    if(selected===id) select(id);
+  };
+  setTimeout(tick,1200);
+}
+
+// ---------- Batch ----------
+async function pollJob(){
+  const j=await api('/api/status').catch(()=>null); if(!j) return;
+  const btn=$('#run'), info=$('#jobinfo');
+  const parts=[];
+  if(j.running) parts.push(`Kör… ${j.done} / ${j.total}`+(j.log.length?` · senast: ${j.log[j.log.length-1]}`:''));
+  else if(j.finished) parts.push(`Senaste körning: ${j.done} / ${j.total} klara`);
+  if(j.warm && j.warm.running) parts.push(`Förladdar bilder ${j.warm.done} / ${j.warm.total}`);
+  btn.disabled=j.running; info.textContent=parts.join(' · ');
+  if(j.running || (j.warm && j.warm.running)) setTimeout(pollJob,2000);
+  else if(j.finished && !pollJob._loaded){ pollJob._loaded=true; loadItems(); }
+}
+$('#run').onclick=async()=>{ await api('/api/run',{method:'POST'}); pollJob._loaded=false; toast('Startar körning…'); setTimeout(pollJob,500); };
+$('#reload').onclick=()=>loadItems(true).then(()=>toast('Listan uppdaterad'));
+$('#q').oninput=renderList; $('#f').onchange=renderList;
+loadItems().catch(e=>{$('#list').textContent='Kunde inte hämta listan: '+e.message}); pollJob();
+</script>
+</body>
+</html>

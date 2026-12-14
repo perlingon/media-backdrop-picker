@@ -1,0 +1,7 @@
+# Runtime data written by the picker (lives next to the code on the server)
+*.json
+!package.json
+cache/
+node_modules/
+*.log
+*.tmp
