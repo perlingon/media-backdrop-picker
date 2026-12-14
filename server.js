@@ -5,8 +5,8 @@ const path = require('path');
 
 const PORT = parseInt(process.env.PORT || '3000');
 const JF = process.env.JF_BASE || 'http://192.168.50.202:8096';
-const JF_TOKEN = (()=>{ try { return JSON.parse(require("fs").readFileSync("/jf/jellyfin.json","utf8")).api_key; } catch(e) { return process.env.JF_TOKEN; } })();
-const USER = process.env.JF_USER;
+const JELLYFIN_API_KEY = (()=>{ try { return JSON.parse(require("fs").readFileSync("/jf/jellyfin.json","utf8")).api_key; } catch(e) { return process.env.JELLYFIN_API_KEY; } })();
+const USER = process.env.JELLYFIN_USER;
 const TMDB = process.env.TMDB_KEY;
 const TMDB_API = process.env.TMDB_BASE || 'https://api.themoviedb.org';
 const COUNT = parseInt(process.env.COUNT || '3');          // antal backdrops per titel
@@ -22,12 +22,12 @@ const WARM = process.env.WARM !== '0';                      // förladda alla bi
 const BIG = 1280, SMALL = 200;
 fs.mkdirSync(CACHE, { recursive: true });
 
-for (const [k, v] of Object.entries({ JF_TOKEN, JF_USER: USER, TMDB_KEY: TMDB })) {
+for (const [k, v] of Object.entries({ JELLYFIN_API_KEY, JELLYFIN_USER: USER, TMDB_KEY: TMDB })) {
   if (!v) { console.error('Saknar miljövariabel ' + k); process.exit(1); }
 }
 
 const media = require('./adapters/adapter').createAdapter(process.env.MEDIA_SERVER || 'jellyfin',
-  { base: JF, token: JF_TOKEN, user: USER, client: 'backdrop-picker', device: process.env.DEVICE_NAME || 'picker' });
+  { base: JF, token: JELLYFIN_API_KEY, user: USER, client: 'backdrop-picker', device: process.env.DEVICE_NAME || 'picker' });
 const BEARER = TMDB.startsWith('eyJ');
 const load = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
 const save = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2));
