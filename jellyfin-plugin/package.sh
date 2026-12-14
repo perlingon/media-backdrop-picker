@@ -18,7 +18,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.2: the picker's UI as a page in the dashboard, proxied through Jellyfin.",
+  "changelog": "0.2.1: tabs to switch between the picker and the plugin's settings.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "",

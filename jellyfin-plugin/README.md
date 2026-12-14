@@ -9,7 +9,7 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
 - **After an update** of a film or show (20 s debounce): with *Fill with other sources* off,
   backdrops beyond the picker's are removed; then the backend checks backdrop 0 (`/plugin/check`).
 - **Scheduled task** "Backdrop picker: nightly run" (daily 03:00): starts `/api/run` and follows it.
-- **Dashboard page "Backdrop Picker"** (admins only): the picker's own UI (`../index.html`) in the
+- **Dashboard page "Backdrop Picker"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
   dashboard. The plugin passes the UI's requests (`/`, `/api/*`, `/img/*`, `/poster/*`) on to the
   backend with the key, so the browser never needs port 3030. An iframe can't send Jellyfin's auth
   header, so the page first asks `POST /BackdropPicker/Ui/Session` (admin) for a random token that is
