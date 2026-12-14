@@ -22,6 +22,7 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 - Utan `count` används bibliotekets backdrop-gräns för objektets typ (`limit`), annars `COUNT`.
 - Film/serie: sparade val (`textless-backdrops-state.json`) först, sedan resten av den sparade
   rangordningen (`ranked-backdrops.json`, skrivs vid varje tillämpning). Inga matcher-anrop.
+- `override`: inget sparat val men en override finns (t.ex. nollställd av watchdogen); overriden först.
 - `unknown`: väljaren har inget val än (ny titel). Tom lista, så att nästa provider tar över.
 - Säsong: bilden som säsongsfyllningen valt (`season-backdrops.json`), annars tom.
 - Första bilden i full storlek (`FIRST_SIZE`), övriga `EXTRA_SIZE`.

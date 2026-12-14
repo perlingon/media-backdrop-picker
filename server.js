@@ -873,16 +873,23 @@ async function pluginItem(id) {
 }
 const providerOf = p => !/^https?:/.test(p) || /image\.tmdb\.org/.test(p) ? 'TheMovieDb' : /fanart\.tv/.test(p) ? 'Fanart' : /thetvdb\.com/.test(p) ? 'TheTVDB' : null;
 
-// Väljarens val för en film/serie: sparade val först, sedan resten av den sparade rangordningen
-function titleBackdrops(id, count) {
-  const st = load(STATE)[id];
+// Väljarens val för en film/serie: sparade val först, sedan resten av den sparade rangordningen.
+// Saknas sparat val men titeln har en override (t.ex. nollställd av watchdogen) används overriden.
+function titleBackdrops(it, count) {
+  const id = it.id;
+  let st = load(STATE)[id];
   if (st === 'none') return { source: 'none', images: [] };
-  if (!Array.isArray(st) || !st.length) return { source: 'unknown', images: [] };
+  let viaOverride = false;
+  if (!Array.isArray(st) || !st.length) {
+    const ov = overrideFor(it, load(OVRF));
+    if (!ov) return { source: 'unknown', images: [] };
+    st = [ov]; viaOverride = true;
+  }
   const ranked = (load(RANKEDF)[id] || {}).list || [], size = Object.fromEntries(ranked.map(r => [r.path, r]));
   const paths = [...st];
   for (const r of ranked) if (paths.length < count && !paths.includes(r.path)) paths.push(r.path);
   return {
-    source: paths.length > st.length ? 'state+ranked' : 'state',
+    source: (viaOverride ? 'override' : 'state') + (paths.length > st.length ? '+ranked' : ''),
     images: paths.slice(0, count).map((p, i) => ({ url: tmdbImg(p, i === 0 ? FIRST_SIZE : EXTRA_SIZE), path: p, rank: i,
       width: (size[p] || {}).w || null, height: (size[p] || {}).h || null, provider: providerOf(p) })),
   };
@@ -920,7 +927,7 @@ async function pluginImages(id, type, countParam) {
   if (!Number.isFinite(count)) { limit = await media.getBackdropLimit(id); count = limit ?? COUNT; }
   count = Math.max(0, Math.min(count, 100));
   let r;
-  if (type === 'Backdrop' && (it.kind === 'movie' || it.kind === 'series')) r = titleBackdrops(id, count);
+  if (type === 'Backdrop' && (it.kind === 'movie' || it.kind === 'series')) r = titleBackdrops(it, count);
   else if (type === 'Backdrop' && it.kind === 'season') {
     const used = load(USEDF)[id];
     r = used && used.url && count > 0 ? { source: 'season', images: [{ url: used.url, rank: 0, width: null, height: null, provider: providerOf(used.url) }] } : { source: 'none', images: [] };
