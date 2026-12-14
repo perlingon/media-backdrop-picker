@@ -1,0 +1,30 @@
+#!/bin/sh
+# Builds the plugin and zips it for manual install (unzip into Jellyfin's plugins folder).
+set -e
+cd "$(dirname "$0")"
+VERSION=${VERSION:-$(cat VERSION)}
+rm -rf dist && mkdir -p dist
+out=dist/build
+dotnet publish src/Jellyfin.Plugin.BackdropPicker -c Release -o "$out" -p:AssemblyVersion="$VERSION" -p:FileVersion="$VERSION" >/dev/null
+rm -f "$out"/*.pdb
+cat > "$out/meta.json" <<JSON
+{
+  "category": "Metadata",
+  "guid": "b7e3d2a4-5c61-4f0e-9a8b-3d2c1e0f4a57",
+  "name": "Backdrop Picker",
+  "description": "Fetches backdrops for films, shows and seasons from a backdrop picker backend, so that a metadata refresh keeps the picked images.",
+  "overview": "Backdrops from the backdrop picker",
+  "owner": "perlingon",
+  "targetAbi": "12.4.0.0",
+  "version": "$VERSION",
+  "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "changelog": "First version.",
+  "status": "Active",
+  "autoUpdate": false,
+  "imagePath": "",
+  "assemblies": []
+}
+JSON
+(cd "$out" && zip -qr "../BackdropPicker_${VERSION}.zip" .)
+rm -rf "$out"
+ls dist

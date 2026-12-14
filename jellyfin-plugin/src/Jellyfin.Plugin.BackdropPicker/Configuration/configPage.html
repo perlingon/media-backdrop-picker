@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Backdrop Picker</title>
+</head>
+<body>
+<div id="BackdropPickerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <style>
+        #BackdropPickerPage .bp-status { margin: 0 0 2em; padding: 1em; border-radius: .3em; background: rgba(128,128,128,.12); }
+        #BackdropPickerPage .bp-status p { margin: .3em 0; }
+        #BackdropPickerPage .bp-warn { color: #e0a030; }
+        #BackdropPickerPage .bp-ok { color: #52b54b; }
+        #BackdropPickerPage .bp-bad { color: #cc3333; }
+    </style>
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle">Backdrop Picker</h2>
+            <div id="bpStatus" class="bp-status"><p>Checking…</p></div>
+            <form id="BackdropPickerForm">
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="BackendUrl">Backend URL</label>
+                    <input id="BackendUrl" name="BackendUrl" type="url" is="emby-input" placeholder="http://192.0.2.10:3030" />
+                    <div class="fieldDescription">Where the backdrop picker runs, as Jellyfin's server can reach it.</div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="ApiKey">Key</label>
+                    <input id="ApiKey" name="ApiKey" type="password" is="emby-input" autocomplete="off" />
+                    <div class="fieldDescription">The same value as PICKER_KEY in the backend.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label">
+                        <input id="FillWithOtherSources" name="FillWithOtherSources" type="checkbox" is="emby-checkbox" />
+                        <span>Fill with other sources</span>
+                    </label>
+                    <div class="fieldDescription checkboxFieldDescription">Off: only the picker's backdrops. On: other image fetchers may fill the remaining slots.</div>
+                </div>
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = 'b7e3d2a4-5c61-4f0e-9a8b-3d2c1e0f4a57';
+            var page = document.querySelector('#BackdropPickerPage');
+            function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+            function loadStatus() {
+                var box = page.querySelector('#bpStatus');
+                ApiClient.getJSON(ApiClient.getUrl('BackdropPicker/Status')).then(function (s) {
+                    var h = [], b = s.backend || {};
+                    if (!s.configured) h.push('<p class="bp-warn">Set the backend URL and key.</p>');
+                    else if (b.ok) h.push('<p class="bp-ok">Backend reachable · ' + esc(b.titles) + ' titles with a saved choice' + (b.matcher && b.matcher.ok === false ? ' · <span class="bp-warn">matcher not reachable</span>' : '') + '</p>');
+                    else h.push('<p class="bp-bad">Backend not reachable: ' + esc(b.error) + '</p>');
+                    (s.libraries || []).forEach(function (l) {
+                        (l.warnings || []).forEach(function (w) { h.push('<p class="bp-warn">' + esc(l.name) + ': ' + esc(w) + '</p>'); });
+                    });
+                    box.innerHTML = h.join('');
+                }, function () { box.innerHTML = '<p class="bp-bad">Could not read the status.</p>'; });
+            }
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    page.querySelector('#BackendUrl').value = c.BackendUrl || '';
+                    page.querySelector('#ApiKey').value = c.ApiKey || '';
+                    page.querySelector('#FillWithOtherSources').checked = !!c.FillWithOtherSources;
+                    Dashboard.hideLoadingMsg();
+                });
+                loadStatus();
+            });
+            page.querySelector('#BackdropPickerForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    c.BackendUrl = page.querySelector('#BackendUrl').value.trim();
+                    c.ApiKey = page.querySelector('#ApiKey').value.trim();
+                    c.FillWithOtherSources = page.querySelector('#FillWithOtherSources').checked;
+                    ApiClient.updatePluginConfiguration(pluginId, c).then(function (r) {
+                        Dashboard.processPluginConfigurationUpdateResult(r);
+                        loadStatus();
+                    });
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

@@ -5,3 +5,7 @@ cache/
 node_modules/
 *.log
 *.tmp
+.env
+jellyfin-plugin/dist/
+bin/
+obj/

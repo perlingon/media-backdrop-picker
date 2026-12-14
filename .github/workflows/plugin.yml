@@ -1,0 +1,26 @@
+name: Plugin
+
+# Builds the Jellyfin plugin and keeps the zip as a workflow artifact.
+
+on:
+  push:
+    branches: [main]
+    paths: ['jellyfin-plugin/**', '.github/workflows/plugin.yml']
+  pull_request:
+    paths: ['jellyfin-plugin/**', '.github/workflows/plugin.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Package
+        run: sh jellyfin-plugin/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BackdropPicker
+          path: jellyfin-plugin/dist/*.zip
