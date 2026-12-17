@@ -19,7 +19,10 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
 
 ## Setup
 
-1. Backend: set `PICKER_KEY` in the container's environment.
+1. Backend: on Ronja, `sh install.sh` in the repo (`/mnt/user/appdata/backdrop-picker/service`) creates
+   the container and sets `PICKER_KEY` if it is missing. It also installs this plugin and restarts
+   Jellyfin, but only when `VERSION` is newer than the version Jellyfin already has (from the
+   repository or an earlier run), so both ways can be used side by side.
 2. Dashboard → Plugins → Repositories → add
    `https://github.com/perlingon/media-backdrop-picker/releases/latest/download/manifest.json`.
    Then install "Backdrop Picker" from the catalog and restart Jellyfin. Jellyfin offers updates
