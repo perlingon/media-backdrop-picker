@@ -1,4 +1,4 @@
-# Runtime data written by the picker (lives next to the code on the server)
+# Runtime data written by the picker (on Ronja it lives in ../work, see install.sh; ignored in case DATA_DIR is the repo)
 *.json
 !package.json
 cache/
