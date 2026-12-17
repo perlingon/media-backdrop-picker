@@ -14,7 +14,8 @@
 # Containern skapas alltid om (node läser inte om koden efter git pull). Jellyfin-pluginen
 # installeras bara när repots jellyfin-plugin/VERSION är nyare än den som finns i Jellyfin. Den hämtas
 # då som release-zip från GitHub (samma zip som plugin-repot i Jellyfin pekar på) och Jellyfin startas
-# om. Har Jellyfin redan samma eller en nyare version (t.ex. uppdaterad från plugin-repot) händer inget.
+# om (Jellyfin stoppas medan mapparna byts och startas sedan igen, också om ett steg misslyckas).
+# Halvt borttagna Backdrop Picker-mappar från en tidigare körning städas bort. Har Jellyfin redan samma eller en nyare version (t.ex. uppdaterad från plugin-repot) händer inget.
 #
 # Allt går att styra med miljövariabler (standard inom parentes):
 #   BASE (/mnt/user/appdata/backdrop-picker)  SERVICE ($BASE/service)  WORK ($BASE/work)
@@ -134,47 +135,75 @@ elif [ -z "$WANT" ]; then
 elif [ -z "${PLUGINS:-}" ] || [ ! -d "$PLUGINS" ]; then
     say "plugin: hittar inte Jellyfins plugin-mapp (sätt PLUGINS); installera från plugin-repot i Jellyfin"
 else
-    HAVE=""
+    HAVE=""; LEFT=0
     for d in "$PLUGINS"/*/; do
-        [ -f "${d}meta.json" ] && grep -q "$GUID" "${d}meta.json" || continue
+        if [ ! -f "${d}meta.json" ]; then
+            # a half-removed Backdrop Picker folder (no meta.json left) from an earlier failed run
+            case "$(basename "$d")" in BackdropPicker_*|"Backdrop Picker_"*) LEFT=1 ;; esac
+            continue
+        fi
+        grep -q "$GUID" "${d}meta.json" || continue
         v=$(metaver "${d}meta.json")
         if [ -z "$HAVE" ] || newer "$v" "$HAVE"; then HAVE=$v; fi
     done
-    if [ -n "$HAVE" ] && ! newer "$WANT" "$HAVE"; then
+    INSTALL=1
+    if [ -n "$HAVE" ] && ! newer "$WANT" "$HAVE"; then INSTALL=0; fi
+    if [ $INSTALL = 0 ] && [ $LEFT = 0 ]; then
         say "plugin: Backdrop Picker $HAVE finns redan i Jellyfin (repot har $WANT), inget att göra"
     else
-        say "plugin: installerar Backdrop Picker $WANT${HAVE:+ (ersätter $HAVE)} i $PLUGINS"
-        URL="https://github.com/$REPO/releases/download/plugin-v$WANT/BackdropPicker_$WANT.zip"
+        OK=1
         TMP=$(mktemp -d)
-        if [ $DRY = 1 ]; then
-            echo "  (torrkörning) hämtar $URL"
-            OK=1
-        elif curl -fsSL -o "$TMP/plugin.zip" "$URL"; then
-            OK=1
+        if [ $INSTALL = 1 ]; then
+            say "plugin: installerar Backdrop Picker $WANT${HAVE:+ (ersätter $HAVE)} i $PLUGINS"
+            URL="https://github.com/$REPO/releases/download/plugin-v$WANT/BackdropPicker_$WANT.zip"
+            if [ $DRY = 1 ]; then
+                echo "  (torrkörning) hämtar $URL" >&2
+            elif ! curl -fsSL -o "$TMP/plugin.zip" "$URL"; then
+                OK=0
+                say "plugin: release plugin-v$WANT finns inte (än). Actions släpper den efter merge; kör install.sh igen om en stund"
+            fi
         else
-            OK=0
-            say "plugin: release plugin-v$WANT finns inte (än). Actions släpper den efter merge; kör install.sh igen om en stund"
+            say "plugin: städar halvt borttagna Backdrop Picker-mappar"
         fi
         if [ $OK = 1 ]; then
             DEST="$PLUGINS/BackdropPicker_$WANT"
-            OWNER=$(stat -c %u:%g "$PLUGINS")
-            run rm -rf "$DEST"
-            run mkdir -p "$DEST"
-            if command -v unzip >/dev/null; then
-                run unzip -q "$TMP/plugin.zip" -d "$DEST"
+            # Jellyfin is stopped while the folders change: a running Jellyfin writes into its plugin
+            # folders, and rm then fails with "Directory not empty". The trap starts it again even if a
+            # step below fails.
+            RESTART=${RESTART_JELLYFIN:-1}
+            if [ "$RESTART" = 1 ]; then
+                say "plugin: stoppar $JELLYFIN_CONTAINER medan pluginen byts (pågående uppspelningar avbryts)"
+                trap 'say "plugin: startar $JELLYFIN_CONTAINER"; run docker start "$JELLYFIN_CONTAINER" >/dev/null || true' EXIT
+                run docker stop "$JELLYFIN_CONTAINER" >/dev/null
+                for d in "$PLUGINS"/*/; do
+                    n=$(basename "$d")
+                    if [ -f "${d}meta.json" ]; then
+                        # with meta.json: every Backdrop Picker version goes when a new one is installed
+                        [ $INSTALL = 1 ] && grep -q "$GUID" "${d}meta.json" || continue
+                    else
+                        case "$n" in BackdropPicker_*|"Backdrop Picker_"*) ;; *) continue ;; esac
+                    fi
+                    say "plugin: tar bort $n"
+                    run rm -rf "${d%/}" || say "plugin: OBS: kunde inte ta bort $d helt; ta bort den för hand"
+                done
             else
-                run docker run --rm -v "$TMP:/z:ro" -v "$DEST:/d" "$IMAGE" unzip -q /z/plugin.zip -d /d
+                say "plugin: gamla versioner ligger kvar (Jellyfin körs); Jellyfin väljer den nyaste"
             fi
-            run chown -R "$OWNER" "$DEST"
-            for d in "$PLUGINS"/*/; do
-                [ "${d%/}" = "$DEST" ] && continue
-                [ -f "${d}meta.json" ] && grep -q "$GUID" "${d}meta.json" || continue
-                say "plugin: tar bort $(basename "$d")"
-                run rm -rf "${d%/}"
-            done
-            if [ "${RESTART_JELLYFIN:-1}" = 1 ]; then
-                say "plugin: startar om $JELLYFIN_CONTAINER (pågående uppspelningar avbryts)"
-                run docker restart "$JELLYFIN_CONTAINER" >/dev/null
+            if [ $INSTALL = 1 ]; then
+                OWNER=$(stat -c %u:%g "$PLUGINS")
+                run rm -rf "$DEST" || true
+                run mkdir -p "$DEST"
+                if command -v unzip >/dev/null; then
+                    run unzip -oq "$TMP/plugin.zip" -d "$DEST"
+                else
+                    run docker run --rm -v "$TMP:/z:ro" -v "$DEST:/d" "$IMAGE" unzip -oq /z/plugin.zip -d /d
+                fi
+                run chown -R "$OWNER" "$DEST"
+            fi
+            if [ "$RESTART" = 1 ]; then
+                trap - EXIT
+                say "plugin: startar $JELLYFIN_CONTAINER"
+                run docker start "$JELLYFIN_CONTAINER" >/dev/null
             else
                 say "plugin: starta om Jellyfin själv för att ladda $WANT"
             fi
