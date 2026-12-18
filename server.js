@@ -977,6 +977,40 @@ function startCheck(id, dry) {
   return checkJobs.get(id);
 }
 
+// Ny titel i Jellyfin (pluginen anropar efter ItemAdded + första metadatahämtningen): välj backdrops direkt
+// i stället för att vänta på nattkörningen. Samma val som batchkörningen: bara om titeln behöver det
+// (har TMDB-id, inget sparat val, inte markerad klar). Nya serier får även säsongerna fyllda.
+// En ny säsong i en befintlig serie fyller seriens säsonger som saknar backdrop.
+async function fillSeasonsJob(seriesId) {
+  const key = 'seasons:' + seriesId;
+  if (busy.has(key)) return { filled: 0, busy: true };
+  busy.add(key);
+  try { return await fillSeasons(seriesId); } finally { busy.delete(key); }
+}
+async function newItem(id) {
+  const x = await media.getItem(id);
+  if (!x) return { status: 'unknown-item' };
+  itemsAt = 0;                                        // listan i UI:t ska se den nya titeln
+  if (x.kind === 'season') {
+    if (!x.seriesId || process.env.SEASONS === '0') return { status: 'skipped' };
+    const started = startJob({ id: 'season-new:' + x.seriesId, name: x.name }, () => fillSeasonsJob(x.seriesId).then(r => ({ status: 'ok', ...r })));
+    return { status: started ? 'started' : 'busy', kind: 'season' };
+  }
+  if (x.kind !== 'movie' && x.kind !== 'series') return { status: 'unsupported' };
+  const it = { id: x.id, name: x.name, year: x.year, type: x.type, tmdb: x.providerIds.tmdb || null };
+  if (!it.tmdb) return { status: 'noid', kind: x.kind };
+  if (!needsWork(it, load(STATE), load(OVRF))) return { status: 'has-choice', kind: x.kind };
+  const started = startJob(it, async () => {
+    const r = await fullApply(it);
+    console.log(`Ny titel: ${it.name} → ${r.status}`);
+    if (it.type === 'Series' && process.env.SEASONS !== '0') {
+      try { r.seasons = await fillSeasonsJob(it.id); } catch (e) { console.error(it.name, 'säsonger', e.message); }
+    }
+    return r;
+  });
+  return { status: started ? 'started' : 'busy', kind: x.kind };
+}
+
 async function handlePlugin(req, res, u, p) {
   if (!PICKER_KEY) return send(res, 503, { error: 'PICKER_KEY är inte satt' });
   if (!pluginKeyOk(req)) return send(res, 401, { error: 'fel nyckel' });
@@ -993,6 +1027,9 @@ async function handlePlugin(req, res, u, p) {
     const r = await pluginImages(m[2], type, u.searchParams.get('count'));
     return send(res, r.code, r.body);
   }
+  m = p.match(/^\/plugin\/new\/([0-9a-f]+)$/);
+  if (m && req.method === 'POST') return send(res, 200, await newItem(m[1]));
+  if (m && req.method === 'GET') return send(res, lastResult[m[1]] ? 200 : 404, lastResult[m[1]] || { error: 'inget resultat ännu' });
   m = p.match(/^\/plugin\/check\/([0-9a-f]+)$/);
   if (m && req.method === 'POST') {
     const chk = startCheck(m[1], u.searchParams.has('dry'));

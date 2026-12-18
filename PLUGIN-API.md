@@ -10,6 +10,8 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `GET /plugin/images/:itemId?type=Primary` | Säsongsposter som reserv (bara säsonger) |
 | `POST /plugin/check/:itemId` | 202; kontrollerar backdrop 0 mot sparat val i bakgrunden. `?wait` väntar på svaret, `?dry` ändrar inget |
 | `GET /plugin/check/:itemId` | Senaste kontrollens resultat |
+| `POST /plugin/new/:itemId` | Ny titel: väljer backdrops direkt i bakgrunden (se nedan). `{ status, kind }` |
+| `GET /plugin/new/:itemId` | Resultatet av senaste jobbet för titeln |
 
 ## UI:t via Jellyfin
 
@@ -37,6 +39,15 @@ Pluginens dashboardsida visar `index.html` via Jellyfin och skickar UI:ts anrop 
 Tom lista om TMDB har en säsongsposter (då vinner TMDB). Annars TVDB:s säsongsposter, annars seriens poster.
 `source` är `tmdb-has-poster`, `tvdb-season`, `series-poster` eller `none`.
 Svaret cachas 12 timmar per säsong.
+
+## Ny media (`/plugin/new`)
+
+Pluginen anropar detta när en film, serie eller säsong lagts till i Jellyfin och fått sin första metadata.
+Film/serie: samma val som nattkörningen (`fullApply`), men bara om titeln behöver det, och skrivs direkt till
+Jellyfin. Nya serier får även säsongerna fyllda. Säsong: seriens säsonger som saknar backdrop fylls.
+
+`status`: `started`, `busy` (jobb pågår redan), `noid` (inget TMDB-id än, pluginen försöker igen vid nästa
+uppdatering), `has-choice` (val finns redan eller markerad klar), `skipped`, `unsupported`, `unknown-item`.
 
 ## Kontroll (`/plugin/check`)
 
