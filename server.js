@@ -87,7 +87,6 @@ async function runWarm() {
 }
 const delBackdrop = (id, i) => media.deleteImage(id, 'Backdrop', i);
 const download = (id, p, size) => media.addImageFromUrl(id, 'Backdrop', tmdbImg(p, size));
-const moveToFirst = (id, i) => i > 0 ? media.moveImage(id, 'Backdrop', i, 0) : null;
 
 let itemsCache = null, itemsAt = 0;
 async function getItems(force) {
@@ -215,35 +214,36 @@ async function wantedPaths(it, count = COUNT) {
   return paths.slice(0, count);
 }
 
-// Full ersättning: ta bort alla, ladda första i full storlek, övriga mindre och parallellt
-async function fullApply(it, count = COUNT) {
-  const paths = await wantedPaths(it, count);
-  if (!paths.length) { setState(it.id, 'none'); return { status: 'none' }; }
+// Skriver backdrops i exakt den här ordningen: tar bort alla och laddar ned en i taget, första i full storlek.
+// Ordningen måste finnas i filerna (backdrop.jpg, backdrop1.jpg, ...), inte bara i Jellyfins databas: att
+// flytta en bild med /Index ändrar inte filnamnen, och nästa gång Jellyfin läser om mappen kan den gamla
+// ordningen komma tillbaka (Challengers 2026-12-18). Taggen för backdrop 0 sparas, så att checkItem ser
+// om ordningen ändras efteråt.
+async function writePaths(it, paths) {
   const n = await backdropCount(it.id);
   for (let i = n - 1; i >= 0; i--) await delBackdrop(it.id, i);
-  await download(it.id, paths[0], FIRST_SIZE);
-  await Promise.all(paths.slice(1).map(p => download(it.id, p, EXTRA_SIZE)));
+  for (let i = 0; i < paths.length; i++) await download(it.id, paths[i], i === 0 ? FIRST_SIZE : EXTRA_SIZE);
   setState(it.id, paths);
+  try {
+    const imgs = await media.getImages(it.id, 'Backdrop');
+    if (imgs.length) { const seen = load(SEENF); seen[it.id] = `${imgs[0].tag}|${paths[0]}`; save(SEENF, seen); }
+  } catch {}
   await refreshCache(it.id);
   return { status: 'ok', paths };
 }
 
-// Snabb väg för override: byt bara första bilden (om vi vet vad som ligger där)
+// Full ersättning med väljarens önskade lista
+async function fullApply(it, count = COUNT) {
+  const paths = await wantedPaths(it, count);
+  if (!paths.length) { setState(it.id, 'none'); return { status: 'none' }; }
+  return writePaths(it, paths);
+}
+
+// Override: overriden först, sedan resten av det sparade valet (ingen ny rangordning, inga matcher-anrop)
 async function setFirst(it, ov) {
   const st = load(STATE)[it.id];
-  const n = await backdropCount(it.id);
-  if (!Array.isArray(st) || st.length !== n) return fullApply(it);
-  const paths = [...st];
-  const i = paths.indexOf(ov);
-  if (i === 0) return { status: 'ok', paths };
-  if (i > 0) { await delBackdrop(it.id, i); paths.splice(i, 1); }   // ligger kvar i mindre storlek – ersätts av full storlek
-  await download(it.id, ov, FIRST_SIZE);
-  await moveToFirst(it.id, paths.length);
-  paths.unshift(ov);
-  while (paths.length > COUNT) { await delBackdrop(it.id, paths.length - 1); paths.pop(); }
-  setState(it.id, paths);
-  await refreshCache(it.id);
-  return { status: 'ok', paths };
+  if (!Array.isArray(st) || !st.length) return fullApply(it);
+  return writePaths(it, [ov, ...st.filter(p => p !== ov)].slice(0, COUNT));
 }
 
 // ---------- Bakgrundsjobb per titel ----------
@@ -946,8 +946,14 @@ async function checkItem(id, dry) {
   let what = null;
   if (!imgs.length) what = 'missing';
   else {
-    const key = `${imgs[0].tag}|${st[0]}`;
-    if (load(SEENF)[id] === key) return { status: 'ok', cached: true };
+    const key = `${imgs[0].tag}|${st[0]}`, prev = load(SEENF)[id] || '';
+    if (prev === key) return { status: 'ok', cached: true };
+    // Samma val men en annan bild först, och den bild som låg först finns kvar längre bak: Jellyfin har
+    // ändrat ordningen. Det avgörs på taggarna, utan media-image-matcher.
+    const prevTag = prev.endsWith('|' + st[0]) ? prev.slice(0, -(st[0].length + 1)) : '';
+    if (prevTag && imgs.slice(1).some(x => x.tag === prevTag)) what = 'reordered';
+  }
+  if (!what) {
     const r = await fetch(MATCHER + '/dupes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ urls: [media.imageUrl(id, 'Backdrop', 0, { tag: imgs[0].tag, maxWidth: 500 }), tmdbImg(st[0], 'w300')], min: DUP_MIN }),
       signal: AbortSignal.timeout(120000) });
