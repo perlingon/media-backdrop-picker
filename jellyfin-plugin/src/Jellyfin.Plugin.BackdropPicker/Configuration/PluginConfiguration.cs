@@ -19,6 +19,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Not on the settings page. Ask the backend to check backdrop 0 after an item update.</summary>
     public bool CheckAfterUpdate { get; set; } = true;
 
+    /// <summary>
+    /// Not on the settings page. When a film, show or season is added, ask the backend to pick its
+    /// backdrops right away (after Jellyfin's first metadata fetch) instead of waiting for the nightly run.
+    /// </summary>
+    public bool PickForNewItems { get; set; } = true;
+
     /// <summary>Not on the settings page. Timeout for backend calls in the provider path.</summary>
     public int TimeoutSeconds { get; set; } = 10;
 }

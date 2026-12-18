@@ -18,7 +18,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.2.1: tabs to switch between the picker and the plugin's settings.",
+  "changelog": "0.3.0: new films, shows and seasons get their backdrops picked right away instead of at the nightly run.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "",

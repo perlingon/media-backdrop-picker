@@ -8,6 +8,11 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
   The count follows the library's backdrop limit for the item's type.
 - **After an update** of a film or show (20 s debounce): with *Fill with other sources* off,
   backdrops beyond the picker's are removed; then the backend checks backdrop 0 (`/plugin/check`).
+- **New media**: when a film, show or season is added, the plugin waits until Jellyfin's first metadata
+  fetch is done (60 s without updates) and asks `/plugin/new`; the backend then picks and writes the
+  backdrops at once instead of at the nightly run (new shows also get their seasons filled). Items without
+  a TMDB id yet are tried again after the next update, for up to a day. Hidden setting `PickForNewItems`
+  (on by default) in the plugin's XML config turns it off.
 - **Scheduled task** "Backdrop picker: nightly run" (daily 03:00): starts `/api/run` and follows it.
 - **Dashboard page "Backdrop Picker"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
   dashboard. The plugin passes the UI's requests (`/`, `/api/*`, `/img/*`, `/poster/*`) on to the

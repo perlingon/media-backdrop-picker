@@ -105,6 +105,38 @@ public sealed class PickerClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tell the backend that an item is new so it picks backdrops now (it answers at once and works in the
+    /// background). Returns the backend's status ("started", "noid", "has-choice", ...) or null on error.
+    /// </summary>
+    public async Task<string?> NewItemAsync(Guid itemId, CancellationToken ct)
+    {
+        if (!IsConfigured)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var cts = Timed(ct, 30);
+            using var req = Request(HttpMethod.Post, $"/plugin/new/{itemId:N}");
+            using var res = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Backdrop picker: new item {Id} answered {Status}", itemId, (int)res.StatusCode);
+                return null;
+            }
+
+            var body = await res.Content.ReadFromJsonAsync<JsonElement>(cts.Token).ConfigureAwait(false);
+            return body.TryGetProperty("status", out var st) ? st.GetString() : null;
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning("Backdrop picker: new item {Id} failed: {Message}", itemId, e.Message);
+            return null;
+        }
+    }
+
     /// <summary>Backend health as raw JSON, or an error object.</summary>
     public async Task<JsonElement> HealthAsync(CancellationToken ct)
     {
