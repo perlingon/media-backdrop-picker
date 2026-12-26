@@ -943,10 +943,11 @@ async function checkItem(id, dry) {
   const st = load(STATE)[id];
   if (!Array.isArray(st) || !st.length) return { status: 'no-choice' };
   const imgs = await media.getImages(id, 'Backdrop');
+  const key = `${imgs[0]?.tag}|${st[0]}`;
   let what = null;
   if (!imgs.length) what = 'missing';
   else {
-    const key = `${imgs[0].tag}|${st[0]}`, prev = load(SEENF)[id] || '';
+    const prev = load(SEENF)[id] || '';
     if (prev === key) return { status: 'ok', cached: true };
     // Samma val men en annan bild först, och den bild som låg först finns kvar längre bak: Jellyfin har
     // ändrat ordningen. Det avgörs på taggarna, utan media-image-matcher.
