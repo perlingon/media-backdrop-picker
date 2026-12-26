@@ -15,7 +15,7 @@ namespace Jellyfin.Plugin.BackdropPicker;
 /// </summary>
 public class PickerImageProvider : IRemoteImageProvider, IHasOrder
 {
-    public const string ProviderName = "Backdrop Picker";
+    public const string ProviderName = Plugin.DisplayName;
 
     private readonly PickerClient _client;
     private readonly ILibraryManager _library;

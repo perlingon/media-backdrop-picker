@@ -5,6 +5,7 @@ import argparse, hashlib, json, os, zipfile
 a = argparse.ArgumentParser()
 a.add_argument('--zip', required=True)
 a.add_argument('--url', required=True)
+a.add_argument('--image', default='')
 a.add_argument('--old')
 a.add_argument('--out', required=True)
 args = a.parse_args()
@@ -35,7 +36,7 @@ manifest = [{
     'overview': meta['overview'],
     'owner': meta['owner'],
     'category': meta['category'],
-    'imageUrl': '',
+    'imageUrl': args.image,
     'versions': versions,
 }]
 with open(args.out, 'w') as f:

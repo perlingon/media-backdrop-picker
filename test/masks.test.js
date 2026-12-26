@@ -141,3 +141,32 @@ test('a picture that is swapped while it is fetched is left for the next round',
   swapped.changed('a1'); await idle(swapped);
   assert.ok(!swapped.list().ready.includes('t1'));
 });
+
+test('a pass through the library can be followed to its end', async () => {
+  answers = { sea: 'fail' };
+  masks.sweep();
+  assert.equal(masks.status().pass.running, true);
+  await idle(masks);
+  const { at, ...pass } = masks.status().pass;
+  assert.deepEqual(pass, { running: false, total: 3, done: 3, failed: 1, stopped: false, error: null });
+});
+
+test('a pass with nothing to do ends at once, and one that could not start says why', async () => {
+  await masks.sweep(); await idle(masks);
+  await masks.sweep();
+  assert.deepEqual([masks.status().pass.running, masks.status().pass.total], [false, 0]);
+  const lost = createMasks({ media, matcher: 'http://127.0.0.1:1', dir, log: quiet });
+  await lost.sweep();
+  assert.equal(lost.status().pass.running, false);
+  assert.ok(lost.status().pass.error);
+});
+
+test('a stopped pass leaves the rest, but not what somebody waits for', async () => {
+  await masks.sweep();                          // a1 is being made, b1 and b2 wait
+  masks.changed('b2');
+  masks.stop();
+  assert.deepEqual([masks.status().pass.running, masks.status().pass.stopped], [false, true]);
+  await idle(masks);
+  assert.deepEqual(masks.list().ready.sort(), ['t1', 't2', 't4']);
+  assert.equal((await masks.sweep()).queued, 1);
+});

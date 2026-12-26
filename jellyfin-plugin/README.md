@@ -1,9 +1,14 @@
-# Backdrop Picker – Jellyfin plugin
+# Backdrops Enhanced – Jellyfin plugin
+
+Automatically filters and picks textless backdrops for films, shows and seasons, and generates smart masks and
+backgrounds for clients that show them. (Called Backdrop Picker before 0.5.0. The assembly, the GUID, the routes under
+`/BackdropPicker` and the zip's name are the same as before, because saved settings and clients depend on them. Where a
+library had the old image fetcher ticked, the plugin puts in the new name when Jellyfin starts.)
 
 Thin plugin for Jellyfin 12.4. All image logic stays in the picker backend (`../server.js`);
 the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer to Jellyfin.
 
-- **Image fetcher "Backdrop Picker"** for Movie, Series and Season: backdrops in the picker's
+- **Image fetcher "Backdrops Enhanced"** for Movie, Series and Season: backdrops in the picker's
   order (falling `CommunityRating`, language-neutral), plus a fallback season poster.
   The count follows the library's backdrop limit for the item's type.
 - **After an update** of a film or show (20 s debounce): with *Fill with other sources* off,
@@ -12,13 +17,15 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
   fetch is done (60 s without updates) and asks `/plugin/new`; the backend then picks and writes the
   backdrops at once instead of at the nightly run (new shows also get their seasons filled). Items without
   a TMDB id yet are tried again after the next update, for up to a day. Hidden setting `PickForNewItems`
-  (on by default) in the plugin's XML config turns it off.
+  (on by default) in the plugin's XML config turns it off. Their masks are made right after.
 - **Masks for clients**: any signed-in user may ask for the finished backdrop and the blurred screen background
   (JSON and statuses: `../PLUGIN-API.md`). `GET /BackdropPicker/Masks`, `GET /BackdropPicker/Mask/{itemId}?tag=` and
   `GET /BackdropPicker/Mask/{itemId}/{image|mask|<layer>}?tag=&v=&width=`. With `v` (the answer's `version`) the
   pictures may be cached forever. 503 with `not-configured`, `backend-error` or `backend-down` when the backend can't answer.
-- **Scheduled task** "Backdrop picker: nightly run" (daily 03:00): starts `/api/run` and follows it.
-- **Dashboard page "Backdrop Picker"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
+- **Scheduled task** "Pick textless backdrops" (daily 03:00): starts `/api/run` and follows it.
+- **Scheduled task** "Generate masks and backgrounds" (daily 04:00): starts `/api/masks/run` and follows it. Makes
+  what is missing or was made with older rules. Stopping the task stops the backend too; the next run goes on from there.
+- **Dashboard page "Backdrops Enhanced"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
   dashboard. The plugin passes the UI's requests (`/`, `/api/*`, `/img/*`, `/poster/*`) on to the
   backend with the key, so the browser never needs port 3030. An iframe can't send Jellyfin's auth
   header, so the page first asks `POST /BackdropPicker/Ui/Session` (admin) for a random token that is
@@ -34,13 +41,13 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
    repository or an earlier run), so both ways can be used side by side.
 2. Dashboard → Plugins → Repositories → add
    `https://github.com/perlingon/media-backdrop-picker/releases/latest/download/manifest.json`.
-   Then install "Backdrop Picker" from the catalog and restart Jellyfin. Jellyfin offers updates
+   Then install "Backdrops Enhanced" from the catalog and restart Jellyfin. Jellyfin offers updates
    from the same repository. (Manual install still works: unzip `BackdropPicker_<version>.zip` into a
    folder `BackdropPicker_<version>` in Jellyfin's plugins folder. Remove a manually installed
    folder before installing from the repository.)
-3. Dashboard → Plugins → Backdrop Picker: backend URL and key.
+3. Dashboard → Plugins → Backdrops Enhanced: backend URL and key.
 4. Each library → Manage library: under Image fetchers for Movies, Shows and Seasons, tick
-   "Backdrop Picker" and move it first. Seasons: keep Primary on with TheMovieDb ticked.
+   "Backdrops Enhanced" and move it first. Seasons: keep Primary on with TheMovieDb ticked.
 
 ## Build and release
 

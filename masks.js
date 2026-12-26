@@ -26,7 +26,7 @@ function createMasks({ media, matcher, dir, log = console }) {
   let versions = null, versionsAt = 0;
   async function currentVersions() {
     if (versions && Date.now() - versionsAt < 60e3) return versions;
-    const r = await fetch(matcher + '/', { signal: AbortSignal.timeout(5000) });
+    const r = await fetch(matcher + '/', { signal: AbortSignal.timeout(5000) }).catch(e => { throw new Error(`media-image-matcher does not answer (${e.message})`); });
     const v = (await r.json()).mask;
     if (!v) throw new Error('media-image-matcher saknar /mask');
     versions = { rules: v.rules, render: v.render, recipe: v.recipe }; versionsAt = Date.now();
@@ -125,9 +125,13 @@ function createMasks({ media, matcher, dir, log = console }) {
   }
 
   const status = { running: false, made: 0, failed: 0, sweepAt: null };
+  // The latest pass through the whole library, for whoever follows it (the plugin's scheduled task)
+  let pass = null;                  // { at, running, total, failed, stopped, error, left: ids not done yet }
   const queue = [];                 // item ids; what somebody is waiting for goes first
+  const asked = new Set();          // those somebody is waiting for
   let working = false;
   function add(id, first) {
+    if (first) asked.add(id);
     const i = queue.indexOf(id);
     if (i >= 0) { if (!first) return; queue.splice(i, 1); }
     if (first) queue.unshift(id); else queue.push(id);
@@ -137,16 +141,35 @@ function createMasks({ media, matcher, dir, log = console }) {
     if (working) return;
     working = status.running = true;
     while (queue.length) {
-      const id = queue.shift();
+      const id = queue.shift(); asked.delete(id);
+      const failed = status.failed;
       try { await makeItem(id); } catch (e) { log.error(`mask ${id}: ${e.message}`); status.failed++; }
+      if (pass?.left.delete(id)) {
+        if (status.failed > failed) pass.failed++;
+        if (!pass.left.size) pass.running = false;
+      }
     }
     working = status.running = false;
   }
 
   // Everything in the library that lacks an answer for the current versions; also clears out what nothing uses
   let sweeping = null;
-  function sweep() { return sweeping ||= doSweep().catch(e => { log.error('masks: ' + e.message); return { error: e.message }; }).finally(() => { sweeping = null; }); }
-  async function doSweep() {
+  function sweep() {
+    if (sweeping) return sweeping;
+    // One that is still being worked through is kept: the same pictures are missing
+    if (!pass?.running) pass = { at: Date.now(), running: true, total: 0, failed: 0, stopped: false, error: null, left: new Set() };
+    const mine = pass;
+    return sweeping = doSweep(mine)
+      .catch(e => { log.error('masks: ' + e.message); mine.error = e.message; mine.running = mine.left.size > 0; return { error: e.message }; })
+      .finally(() => { sweeping = null; });
+  }
+  /** Leaves the rest of the pass for another time. What clients and new choices have asked for is made anyway */
+  function stop() {
+    if (!pass?.running) return;
+    for (const id of pass.left) { const i = queue.indexOf(id); if (i >= 0 && !asked.has(id)) queue.splice(i, 1); }
+    pass.total -= pass.left.size; pass.left.clear(); pass.running = false; pass.stopped = true;
+  }
+  async function doSweep(mine) {
     const now = stamp(await currentVersions());
     const titles = await media.listItems({ kinds: ['movie', 'series'] }), items = [...titles];
     let complete = true;
@@ -166,7 +189,11 @@ function createMasks({ media, matcher, dir, log = console }) {
         }
       }
     }
-    todo.forEach(it => add(it.id));
+    if (!mine.stopped) {
+      for (const it of todo) if (!mine.left.has(it.id)) { mine.left.add(it.id); mine.total++; }
+      todo.forEach(it => add(it.id));
+      mine.running = mine.left.size > 0;
+    }
     status.sweepAt = Date.now();
     log.log(`Masker: ${todo.length} av ${items.length} titlar och säsonger att räkna`);
     return { items: items.length, queued: todo.length };
@@ -216,9 +243,10 @@ function createMasks({ media, matcher, dir, log = console }) {
   }
 
   return {
-    list, get, file, sweep,
+    list, get, file, sweep, stop,
     changed: id => add(id, true),
-    status: () => ({ ...status, waiting: queue.length, pictures: Object.values(index.tags).filter(e => e.key).length, versions }),
+    status: () => ({ ...status, waiting: queue.length, pictures: Object.values(index.tags).filter(e => e.key).length, versions,
+      pass: pass && { at: pass.at, running: pass.running, total: pass.total, done: pass.total - pass.left.size, failed: pass.failed, stopped: pass.stopped, error: pass.error } }),
   };
 }
 
