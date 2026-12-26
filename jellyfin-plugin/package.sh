@@ -18,7 +18,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.3.0: new films, shows and seasons get their backdrops picked right away instead of at the nightly run.",
+  "changelog": "0.4.0: finished backdrops for clients (mirrored, moved and masked), and the blurred layers of the screen background, under /BackdropPicker/Masks and /BackdropPicker/Mask.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "",

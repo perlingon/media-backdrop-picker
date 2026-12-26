@@ -229,6 +229,7 @@ async function writePaths(it, paths) {
     if (imgs.length) { const seen = load(SEENF); seen[it.id] = `${imgs[0].tag}|${paths[0]}`; save(SEENF, seen); }
   } catch {}
   await refreshCache(it.id);
+  masks?.changed(it.id);
   return { status: 'ok', paths };
 }
 
@@ -245,6 +246,10 @@ async function setFirst(it, ov) {
   if (!Array.isArray(st) || !st.length) return fullApply(it);
   return writePaths(it, [ov, ...st.filter(p => p !== ov)].slice(0, COUNT));
 }
+
+// ---------- Färdiga bilder och masker till klienterna (masks.js) ----------
+const masks = process.env.MASKS === '0' ? null
+  : require('./masks').createMasks({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR });
 
 // ---------- Bakgrundsjobb per titel ----------
 const busy = new Set(), lastResult = {};
@@ -296,6 +301,7 @@ async function runBatch() {
   } catch (e) { job.log.push('Fel: ' + e.message); }
   job.running = false; job.finished = Date.now();
   console.log(`Batch klar: ${job.done}/${job.total}`);
+  masks?.sweep();
 }
 
 // ---------- Återställ val för titlar markerade som klara ----------
@@ -804,6 +810,7 @@ async function setSeasonBackdrop(seasonId, url) {
   for (let i = old.length - 1; i >= 0; i--) await delBackdrop(seasonId, old[i].index);
   await media.addImageFromUrl(seasonId, 'Backdrop', url);
   const used = load(USEDF); used[seasonId] = { url, at: Date.now() }; save(USEDF, used);
+  masks?.changed(seasonId);
 }
 async function clearSeasons(seriesId) {
   let cleared = 0;
@@ -1020,13 +1027,32 @@ async function handlePlugin(req, res, u, p) {
     const server = media.ping ? await media.ping().catch(e => ({ ok: false, error: e.message })) : { ok: null };
     const matcher = await _fetch(MATCHER + '/', { signal: AbortSignal.timeout(2000) }).then(() => ({ ok: true }), e => ({ ok: false, error: e.message }));
     const st = load(STATE);
-    return send(res, 200, { ok: true, api: PLUGIN_API, server, matcher, titles: Object.values(st).filter(Array.isArray).length, job: { running: job.running } });
+    return send(res, 200, { ok: true, api: PLUGIN_API, server, matcher, titles: Object.values(st).filter(Array.isArray).length, job: { running: job.running }, masks: masks?.status() || null });
   }
   let m = p.match(/^\/plugin\/(backdrops|images)\/([0-9a-f]+)$/);
   if (m && req.method === 'GET') {
     const type = m[1] === 'backdrops' ? 'Backdrop' : (u.searchParams.get('type') || 'Backdrop');
     const r = await pluginImages(m[2], type, u.searchParams.get('count'));
     return send(res, r.code, r.body);
+  }
+  if (p === '/plugin/masks' && req.method === 'GET') return masks ? send(res, 200, masks.list()) : send(res, 404, { status: 'off' });
+  m = p.match(/^\/plugin\/mask\/([0-9a-f]+)(?:\/(image|mask|tiles|main))?$/);
+  if (m && req.method === 'GET') {
+    const tag = u.searchParams.get('tag') || '';
+    if (!masks) return send(res, 404, { status: 'off' });
+    if (!/^[\w-]+$/.test(tag)) return send(res, 400, { error: 'tag saknas' });
+    const found = m[2] && masks.file(m[1], tag, m[2], parseInt(u.searchParams.get('width') || '0'));
+    if (found) {
+      // Med rätt version i adressen ändras svaret aldrig
+      const fixed = u.searchParams.get('v') === found.version;
+      const body = fs.readFileSync(found.file);
+      res.writeHead(200, { 'Content-Type': found.type, 'Content-Length': body.length, ETag: `"${found.version}"`,
+        'Cache-Control': fixed ? 'private, max-age=31536000, immutable' : 'private, no-cache' });
+      return res.end(body);
+    }
+    const r = await masks.get(m[1], tag);
+    if (m[2] && !r.status) return send(res, 404, { status: 'none' });       // bakgrundslagret finns inte för den här bilden
+    return send(res, r.status ? 404 : 200, r);
   }
   m = p.match(/^\/plugin\/new\/([0-9a-f]+)$/);
   if (m && req.method === 'POST') return send(res, 200, await newItem(m[1]));
@@ -1074,6 +1100,8 @@ http.createServer(async (req, res) => {
     if (p === '/api/status') return send(res, 200, { ...job, warm });
     if (p === '/api/warm' && req.method === 'POST') { runWarm(); return send(res, 202, { started: true }); }
     if (p === '/api/run' && req.method === 'POST') { runBatch(); return send(res, 202, { started: true }); }
+    if (p === '/api/masks/run' && req.method === 'POST') { masks?.sweep(); return send(res, 202, { started: !!masks }); }
+    if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
     if (p === '/api/recover-reviewed' && req.method === 'POST') { runRecover(u.searchParams.get('apply') === '1'); return send(res, 202, { started: true }); }
     if (p === '/api/recover-reviewed' && req.method === 'GET') return send(res, 200, recover);
 

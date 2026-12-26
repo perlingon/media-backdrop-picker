@@ -1,0 +1,226 @@
+// Finished backdrops (mirrored, moved, masked) and the blurred screen background, for clients that show them.
+// media-image-matcher does the work (POST /mask); this file decides what to ask for, keeps the answers and hands them out.
+//
+// DATA_DIR/masks/<key>/     one folder per picture: meta.json, mask.png, <width>.webp, <layer>.webp
+//                           key = start of the file's SHA-256, plus "-n" when it may not be mirrored
+// DATA_DIR/masks/index.json { tags: { "<itemId>/<tag>": { key } | { unsupported } | { error } } }
+//
+// Jellyfin's tag changes when a picture is written again, even if it is the same picture. The key doesn't, so
+// such a picture is only fetched and recognised, never worked out twice.
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const WIDTHS = [1280, 1920];
+const KINDS = ['movie', 'series', 'season'];
+const RETRY = 10 * 60e3;          // a picture that failed is left alone this long, whoever asks for it
+const FILE = { mask: 'image/png', image: 'image/webp', tiles: 'image/webp', main: 'image/webp' };
+
+function createMasks({ media, matcher, dir, log = console }) {
+  const ROOT = path.join(dir, 'masks'), INDEX = path.join(ROOT, 'index.json');
+  fs.mkdirSync(ROOT, { recursive: true });
+  let index;
+  try { index = JSON.parse(fs.readFileSync(INDEX, 'utf8')); } catch { index = { tags: {} }; }
+  const saveIndex = () => { fs.writeFileSync(INDEX + '.tmp', JSON.stringify(index)); fs.renameSync(INDEX + '.tmp', INDEX); };
+
+  // ---------- versions: raised in media-image-matcher when the rules change ----------
+  let versions = null, versionsAt = 0;
+  async function currentVersions() {
+    if (versions && Date.now() - versionsAt < 60e3) return versions;
+    const r = await fetch(matcher + '/', { signal: AbortSignal.timeout(5000) });
+    const v = (await r.json()).mask;
+    if (!v) throw new Error('media-image-matcher saknar /mask');
+    versions = { rules: v.rules, render: v.render, recipe: v.recipe }; versionsAt = Date.now();
+    return versions;
+  }
+  const stamp = v => `${v.rules}.${v.render}.${v.recipe}`;
+
+  // ---------- kept answers ----------
+  const metas = new Map();
+  function metaOf(key) {
+    if (!metas.has(key)) {
+      try { metas.set(key, JSON.parse(fs.readFileSync(path.join(ROOT, key, 'meta.json'), 'utf8'))); } catch { return null; }
+    }
+    return metas.get(key);
+  }
+  const at = (id, tag) => `${id}/${tag}`;
+  const entryOf = (id, tag) => index.tags[at(id, tag)] || null;
+  const lockedOf = item => !!item.imageTags?.Thumb;      // cards show the thumb, which can't be mirrored along with it
+
+  function isDone(item, tag, now) {
+    const e = entryOf(item.id, tag);
+    if (!e || e.locked !== lockedOf(item)) return false;
+    if (e.error) return false;
+    if (e.unsupported) return e.stamp === now;
+    return metaOf(e.key)?.stamp === now;
+  }
+
+  function store(key, answer, now) {
+    const folder = path.join(ROOT, key), fresh = folder + '.new';
+    fs.rmSync(fresh, { recursive: true, force: true });
+    fs.mkdirSync(fresh);
+    const put = (name, b64) => fs.writeFileSync(path.join(fresh, name), Buffer.from(b64, 'base64'));
+    put('mask.png', answer.mask);
+    for (const [w, b64] of Object.entries(answer.images)) put(`${w}.webp`, b64);
+    for (const l of answer.background.layers) put(`${l.name}.webp`, l.image);
+    const d = answer.decision;
+    const meta = {
+      stamp: now, version: `${now}-${key.slice(0, 8)}${key.endsWith('-n') ? 'n' : ''}`,
+      rules: answer.rules, render: answer.render, recipe: answer.recipe,
+      mirror: d.mirror, shift: d.shift, fill: d.fill, fadeRight: d.fade_right, solidLeft: d.solid_left, solidRight: d.solid_right,
+      widths: Object.keys(answer.images).map(Number).sort((a, b) => a - b),
+      background: { layers: answer.background.layers.map(l => ({ name: l.name, blend: l.blend })), screen: answer.background.screen, picture: answer.background.picture, edges: answer.background.edges, client: answer.background.client },
+    };
+    fs.writeFileSync(path.join(fresh, 'meta.json'), JSON.stringify(meta));
+    fs.rmSync(folder, { recursive: true, force: true });
+    fs.renameSync(fresh, folder);
+    metas.set(key, meta);
+  }
+
+  // ---------- working through the pictures, one at a time ----------
+  async function makeOne(item, i, tag) {
+    const now = stamp(await currentVersions()), locked = lockedOf(item);
+    const r = await media.fetchImage(item.id, 'Backdrop', i, { tag });
+    if (!r.ok) throw new Error(`Jellyfin ${r.status}`);
+    const data = Buffer.from(await r.arrayBuffer());
+    // The server answers with whatever is at that place now, so make sure it was still the same picture
+    const after = await media.getItem(item.id);
+    if (after?.backdropTags[i] !== tag) return;
+    const key = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32) + (locked ? '-n' : '');
+    if (metaOf(key)?.stamp !== now) {
+      const m = await fetch(matcher + '/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: data.toString('base64'), allowMirror: !locked, widths: WIDTHS }), signal: AbortSignal.timeout(180e3) });
+      const answer = await m.json().catch(() => ({}));
+      if (!m.ok) throw new Error(`media-image-matcher ${m.status}: ${answer.error || ''}`);
+      if (answer.unsupported) {
+        index.tags[at(item.id, tag)] = { unsupported: answer.unsupported, stamp: now, locked };
+        return saveIndex();
+      }
+      store(key, answer, stamp(answer));
+      status.made++;
+    }
+    index.tags[at(item.id, tag)] = { key, locked };
+    saveIndex();
+  }
+
+  async function makeItem(id) {
+    const item = await media.getItem(id);
+    const wanted = new Set((item?.backdropTags || []).map(t => at(id, t)));
+    let gone = false;
+    for (const k of Object.keys(index.tags)) if (k.startsWith(id + '/') && !wanted.has(k)) { delete index.tags[k]; gone = true; }
+    if (gone) saveIndex();
+    if (!item || !KINDS.includes(item.kind)) return;
+    const now = stamp(await currentVersions());
+    for (const [i, tag] of item.backdropTags.entries()) {
+      if (isDone(item, tag, now)) continue;
+      const e = entryOf(id, tag);
+      if (e?.error && Date.now() - e.at < RETRY) continue;
+      try { await makeOne(item, i, tag); }
+      catch (err) {
+        log.error(`mask ${id} #${i}: ${err.message}`);
+        status.failed++;
+        // An older answer is better than none, so it stays
+        if (!e?.key) { index.tags[at(id, tag)] = { error: err.message, at: Date.now(), locked: lockedOf(item) }; saveIndex(); }
+      }
+    }
+  }
+
+  const status = { running: false, made: 0, failed: 0, sweepAt: null };
+  const queue = [];                 // item ids; what somebody is waiting for goes first
+  let working = false;
+  function add(id, first) {
+    const i = queue.indexOf(id);
+    if (i >= 0) { if (!first) return; queue.splice(i, 1); }
+    if (first) queue.unshift(id); else queue.push(id);
+    work();
+  }
+  async function work() {
+    if (working) return;
+    working = status.running = true;
+    while (queue.length) {
+      const id = queue.shift();
+      try { await makeItem(id); } catch (e) { log.error(`mask ${id}: ${e.message}`); status.failed++; }
+    }
+    working = status.running = false;
+  }
+
+  // Everything in the library that lacks an answer for the current versions; also clears out what nothing uses
+  let sweeping = null;
+  function sweep() { return sweeping ||= doSweep().catch(e => { log.error('masks: ' + e.message); return { error: e.message }; }).finally(() => { sweeping = null; }); }
+  async function doSweep() {
+    const now = stamp(await currentVersions());
+    const titles = await media.listItems({ kinds: ['movie', 'series'] }), items = [...titles];
+    let complete = true;
+    for (const s of titles.filter(t => t.kind === 'series')) {
+      try { items.push(...await media.listItems({ seriesId: s.id })); } catch (e) { complete = false; log.error(`masks, seasons of ${s.id}: ${e.message}`); }
+    }
+    const todo = items.filter(it => it.backdropTags.some(t => !isDone(it, t, now)));
+    // Never clear anything on a list that could be cut short
+    if (complete && titles.length) {
+      const live = new Set(items.flatMap(it => it.backdropTags.map(t => at(it.id, t))));
+      for (const k of Object.keys(index.tags)) if (!live.has(k)) delete index.tags[k];
+      saveIndex();
+      const used = new Set(Object.values(index.tags).map(e => e.key));
+      if (!working) for (const f of fs.readdirSync(ROOT, { withFileTypes: true })) {
+        if (f.isDirectory() && /^[0-9a-f]{32}(-n)?(\.new)?$/.test(f.name) && !used.has(f.name)) {
+          fs.rmSync(path.join(ROOT, f.name), { recursive: true, force: true }); metas.delete(f.name);
+        }
+      }
+    }
+    todo.forEach(it => add(it.id));
+    status.sweepAt = Date.now();
+    log.log(`Masker: ${todo.length} av ${items.length} titlar och säsonger att räkna`);
+    return { items: items.length, queued: todo.length };
+  }
+
+  // ---------- what clients ask for ----------
+  /** Every finished picture, so a client knows before it draws anything which ones are mirrored */
+  function list() {
+    const ready = new Set(), mirrored = new Set();
+    let v = null;
+    for (const [k, e] of Object.entries(index.tags)) {
+      const meta = e.key && metaOf(e.key);
+      if (!meta) continue;
+      const tag = k.slice(k.indexOf('/') + 1);
+      ready.add(tag);
+      if (meta.mirror) mirrored.add(tag);
+      if (!v || meta.rules > v.rules) v = meta;
+    }
+    return { rules: v?.rules ?? versions?.rules ?? null, ready: [...ready], mirrored: [...mirrored] };
+  }
+
+  /** The answer for a picture; { status } when there is none. Never waits for one to be made */
+  async function get(id, tag) {
+    const e = entryOf(id, tag), meta = e?.key && metaOf(e.key);
+    if (meta) {
+      const { stamp: _, ...rest } = meta;
+      return { itemId: id, tag, ...rest };
+    }
+    if (e?.unsupported) return { status: 'unsupported', reason: e.unsupported };
+    if (e?.error && Date.now() - e.at < RETRY) return { status: 'failed' };
+    const item = await media.getItem(id);
+    if (!item || !KINDS.includes(item.kind)) return { status: 'unsupported', reason: 'kind' };
+    if (!item.backdropTags.includes(tag)) return { status: 'stale' };
+    add(id, true);
+    return { status: 'queued' };
+  }
+
+  /** { file, type, version } for one of the pictures: image (the nearest width), mask, tiles or main */
+  function file(id, tag, what, width) {
+    const e = entryOf(id, tag), meta = e?.key && metaOf(e.key);
+    if (!meta || !FILE[what]) return null;
+    let name = `${what}.webp`;
+    if (what === 'mask') name = 'mask.png';
+    if (what === 'image') name = `${meta.widths.find(w => w >= (width || 0)) || meta.widths.at(-1)}.webp`;
+    const f = path.join(ROOT, e.key, name);
+    return fs.existsSync(f) ? { file: f, type: FILE[what], version: meta.version } : null;
+  }
+
+  return {
+    list, get, file, sweep,
+    changed: id => add(id, true),
+    status: () => ({ ...status, waiting: queue.length, pictures: Object.values(index.tags).filter(e => e.key).length, versions }),
+  };
+}
+
+module.exports = { createMasks };
