@@ -26,6 +26,7 @@
 //   moveImage(itemId, type, index, newIndex)
 //   remoteImages(itemId, type)             -> RemoteImage[] from the server's own image providers
 //   fetchImage(itemId, type, index, opts)  -> fetch Response (authenticated), for proxying to the UI
+//   metadataLanguage(itemId)              -> 'sv', the language the server fetches the item's metadata in
 //   ping()                                 -> { ok, name?, version? }
 
 const REQUIRED = ['listItems', 'getItem', 'getImages', 'deleteImage', 'addImageFromUrl', 'getBackdropLimit', 'imageUrl'];

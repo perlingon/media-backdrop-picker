@@ -1,0 +1,212 @@
+// Which logo a title should have. For now only a suggestion: nothing is written to the media server.
+// media-image-matcher looks at the pictures (POST /logo); this file finds candidates, chooses and keeps the answers.
+//
+// DATA_DIR/logos/settings.json     what the user prefers, see DEFAULTS
+// DATA_DIR/logos/<item id>.json    { at, looked, stamp, title..., current, candidates }: enough to choose again with
+//                                  other settings without asking anybody
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = { mono: true, shape: 'wide', minWidth: 500, minHeight: 150, ownLanguages: ['sv'] };
+const SHAPES = ['wide', 'none', 'tall'];
+const WIDE = 2.5;                    // this many times wider than tall, or more, is wide
+const MAX_CANDIDATES = 25;           // per title; those in likely languages first
+const KEEP_DAYS = 30;                // an answer older than this is looked up again
+const SURE = 0.75;                   // the reader's own certainty, below this its text proves nothing
+const ALIKE = 0.6;
+// Languages usually written with other letters than Latin ones, by TMDB's codes (cn = Cantonese)
+const UNREADABLE = new Set(('ja zh cn ko th ru uk be bg mk sr kk ky mn tg el ar fa ur ps ug he yi hi mr ne sa bn as pa gu or ta te kn ml si km lo my ka hy am ti bo dz').split(' '));
+
+// ---------- text ----------
+const plain = s => (s || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss')
+  .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const pairs = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const p = s.slice(i, i + 2); m.set(p, (m.get(p) || 0) + 1); } return m; };
+/** How alike two titles are, 0 to 1. Spaces don't count, and one may be a part of the other (a series' name before the film's) */
+function alike(a, b) {
+  const x = plain(a).replace(/ /g, ''), y = plain(b).replace(/ /g, '');
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
+  if (short.length >= 4 && long.includes(short)) return Math.max(.8, short.length / long.length);
+  const p = pairs(x), q = pairs(y);
+  let same = 0, all = 0;
+  for (const [k, n] of p) same += Math.min(n, q.get(k) || 0);
+  for (const m of [p, q]) for (const n of m.values()) all += n;
+  return all ? 2 * same / all : 0;
+}
+
+// ---------- the choice ----------
+/** What speaks for and against one candidate. reject = why it can't be used */
+function judge(c, title, s) {
+  const seen = c.seen, own = s.ownLanguages.includes(title.originalLanguage), wanted = own ? title.originalLanguage : 'en';
+  if (!seen) return { reject: 'kunde inte läsas' };
+  if (seen.empty) return { reject: 'tom bild' };
+  const [, , w, h] = seen.box;
+  const names = { wanted: own ? [title.originalName, title.name] : [title.englishName, title.name], original: [title.originalName] };
+  const best = list => Math.max(0, ...list.map(n => alike(seen.text, n)));
+  const latin = plain(seen.text).length > 1 && seen.script !== 'han';
+  const says = latin ? best([...names.wanted, ...names.original]) : 0, matches = says >= ALIKE;
+  if (!matches) {
+    if (UNREADABLE.has(c.lang)) return { reject: 'oläslig skrift' };
+    if (seen.script === 'han' && seen.textScore >= SURE) return { reject: 'oläslig skrift' };
+  }
+  if (w < s.minWidth && h < s.minHeight) return { reject: 'för liten' };
+  // Language: the wanted one, English, the library's, the film's own (or another where the title is the same), unknown
+  const order = [wanted, 'en', title.libraryLanguage, title.originalLanguage];
+  let tier = c.lang ? order.indexOf(c.lang) : best(names.wanted) >= ALIKE ? 0 : matches ? 3 : 4;
+  if (tier < 0) {
+    if (best(names.wanted) < ALIKE) return { reject: 'annat språk' };
+    tier = 3;
+  }
+  const wrong = !matches && latin && seen.textScore >= SURE;       // it says something else, clearly
+  const text = matches ? 0 : wrong ? 2 : c.lang ? 0 : 1;           // unread letters in the right language are as good as read ones
+  const colour = seen.oneTone ? 0 : seen.grey ? 1 : 2;
+  return { tier, text, opaque: seen.opaque ? 1 : 0, unsure: !matches && (wrong || !c.lang),
+    look: s.mono ? (seen.shadow ? 3 : 0) + colour : seen.shadow ? 1 : 0,
+    shape: s.shape === 'none' ? 0 : (w / h >= WIDE) === (s.shape === 'wide') ? 0 : 1,
+    quality: Math.min(w, 1000) / 1000 + Math.min(c.votes || 0, 10) / 10 };
+}
+/** All candidates, the best first, each with its judgement as `j` */
+function rankLogos(title, candidates, settings) {
+  return candidates.map(c => ({ ...c, j: judge(c, title, settings) })).sort((a, b) => {
+    if (!!a.j.reject !== !!b.j.reject) return a.j.reject ? 1 : -1;
+    if (a.j.reject) return 0;
+    for (const k of ['opaque', 'tier', 'text', 'look', 'shape']) if (a.j[k] !== b.j[k]) return a.j[k] - b.j[k];
+    return b.j.quality - a.j.quality;
+  });
+}
+/** Whether two looked at files show the same logo, whatever their sizes */
+function sameLogo(a, b) {
+  if (!a || !b || a.empty || b.empty) return false;
+  return Math.abs(a.aspect / b.aspect - 1) < .02 && a.grey === b.grey && a.oneTone === b.oneTone && a.shadow === b.shadow
+    && Math.abs(a.level - b.level) < .03 && (a.text === b.text || alike(a.text, b.text) >= ALIKE);
+}
+
+function readSettings(body, old) {
+  const s = { ...old }, int = v => Math.min(Math.max(Math.round(Number(v)) || 0, 0), 4000);
+  if (typeof body.mono === 'boolean') s.mono = body.mono;
+  if (SHAPES.includes(body.shape)) s.shape = body.shape;
+  if (body.minWidth != null) s.minWidth = int(body.minWidth);
+  if (body.minHeight != null) s.minHeight = int(body.minHeight);
+  return s;
+}
+
+/** find(item) -> { englishName, originalName, originalLanguage, candidates: [{ url, thumb, lang, provider, votes }] } */
+function createLogos({ media, matcher, dir, find, log = console }) {
+  const ROOT = path.join(dir, 'logos'), SETTINGS = path.join(ROOT, 'settings.json');
+  fs.mkdirSync(ROOT, { recursive: true });
+  const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  const write = (f, o) => { fs.writeFileSync(f + '.tmp', JSON.stringify(o)); fs.renameSync(f + '.tmp', f); };
+  let settings = { ...DEFAULTS, ...read(SETTINGS) };
+  const fileOf = id => path.join(ROOT, id + '.json');
+
+  // ---------- media-image-matcher ----------
+  async function ask(body) {
+    const r = await fetch(matcher + '/logo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(300000) });
+    if (r.status === 404 || r.status === 501) throw new Error('media-image-matcher saknar /logo och behöver uppdateras');
+    if (!r.ok) throw new Error('media-image-matcher svarade ' + r.status);
+    return (await r.json()).logos;
+  }
+  async function rulesNow() {
+    const r = await fetch(matcher + '/', { signal: AbortSignal.timeout(5000) });
+    const v = (await r.json()).logo;
+    if (!v) throw new Error('media-image-matcher saknar /logo och behöver uppdateras');
+    return v;
+  }
+
+  // ---------- one title ----------
+  const lines = new Map();            // id -> the line in the list
+  function suggest(d) {
+    const ranked = rankLogos(d, d.candidates, settings), pick = ranked[0] && !ranked[0].j.reject ? ranked[0] : null;
+    const same = !!pick && sameLogo(d.current?.seen, pick.seen);
+    const status = !pick ? 'none' : same ? 'same' : d.current ? 'change' : 'new';
+    return { ranked, pick, status };
+  }
+  function line(d) {
+    const { pick, status } = suggest(d);
+    lines.set(d.id, { id: d.id, name: d.name, year: d.year, type: d.type, status, unsure: !!pick?.j.unsure, current: d.current,
+      pick: pick && { url: pick.url, thumb: pick.thumb, lang: pick.lang, provider: pick.provider, seen: pick.seen } });
+  }
+  async function look(item, rules) {
+    const found = await find(item);
+    const likely = c => { const i = [...settings.ownLanguages, 'en', null, found.originalLanguage].indexOf(c.lang || null); return i < 0 ? 9 : i; };
+    const candidates = [...new Map(found.candidates.map(c => [c.url, c])).values()]
+      .sort((a, b) => likely(a) - likely(b) || (b.votes || 0) - (a.votes || 0)).slice(0, MAX_CANDIDATES);
+    const seen = candidates.length ? await ask({ urls: candidates.map(c => c.url) }) : {};
+    let current = null;
+    const tag = item.imageTags?.Logo;
+    if (tag) {
+      const r = await media.fetchImage(item.id, 'Logo', 0, { tag });
+      const image = r.ok ? Buffer.from(await r.arrayBuffer()).toString('base64') : null;
+      current = { tag, seen: image ? (await ask({ images: { current: image } })).current : null };
+    }
+    const d = { id: item.id, name: item.name, year: item.year, type: item.type, at: Date.now(), rules,
+      englishName: found.englishName, originalName: found.originalName, originalLanguage: found.originalLanguage,
+      libraryLanguage: media.metadataLanguage ? await media.metadataLanguage(item.id).catch(() => null) : null,
+      current, candidates: candidates.map(c => ({ ...c, seen: seen[c.url] || null })) };
+    write(fileOf(item.id), d);
+    line(d);
+  }
+
+  // ---------- the library ----------
+  let job = { running: false, done: 0, total: 0, failed: 0, stopped: false, error: null, finished: null };
+  async function run() {
+    if (job.running) return;
+    const mine = job = { running: true, done: 0, total: 0, failed: 0, stopped: false, error: null, finished: null };
+    try {
+      const rules = await rulesNow(), items = (await media.listItems({ kinds: ['movie', 'series'] })).filter(i => i.providerIds.tmdb);
+      const todo = items.filter(i => {
+        const d = read(fileOf(i.id));
+        return !d || d.rules !== rules || (d.current?.tag || null) !== (i.imageTags?.Logo || null) || Date.now() - d.at > KEEP_DAYS * 864e5;
+      });
+      // Titles that are gone, but never on an empty list
+      const live = new Set(items.map(i => i.id));
+      if (items.length) for (const id of [...lines.keys()]) if (!live.has(id)) { lines.delete(id); fs.rmSync(fileOf(id), { force: true }); }
+      mine.total = todo.length;
+      let inARow = 0;
+      for (const it of todo) {
+        if (mine.stopped) break;
+        try { await look(it, rules); inARow = 0; }
+        catch (e) {
+          log.error(`logo ${it.name}: ${e.message}`);
+          mine.failed++;
+          if (++inARow >= 5) throw new Error('fem titlar i rad misslyckades, senast: ' + e.message);
+        }
+        mine.done++;
+      }
+    } catch (e) { mine.error = e.message; log.error('logos: ' + e.message); }
+    mine.running = false; mine.finished = Date.now();
+  }
+  async function again(id) {
+    const item = await media.getItem(id);
+    if (!item?.providerIds.tmdb) return null;
+    await look(item, await rulesNow());
+    return detail(id);
+  }
+
+  function detail(id) {
+    const d = read(fileOf(id));
+    if (!d) return null;
+    const { ranked, status } = suggest(d);
+    const { candidates: _, ...rest } = d;
+    return { ...rest, status, candidates: ranked.map(({ j, ...c }) => ({ ...c, reject: j.reject || null, unsure: !!j.unsure })) };
+  }
+  function change(body) {
+    settings = readSettings(body, settings);
+    write(SETTINGS, settings);
+    loadLines();
+    return settings;
+  }
+  function loadLines() {
+    for (const f of fs.readdirSync(ROOT)) {
+      const d = /^[0-9a-f]+\.json$/.test(f) && read(path.join(ROOT, f));
+      if (d?.candidates) line(d);
+    }
+  }
+  loadLines();
+
+  return { run, again, detail, change, stop: () => { job.stopped = true; },
+    list: () => ({ settings, job, items: [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, 'sv')) }) };
+}
+
+module.exports = { createLogos, rankLogos, sameLogo, alike, DEFAULTS };

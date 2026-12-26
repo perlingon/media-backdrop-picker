@@ -104,6 +104,17 @@ på grupperna `movie`, `animated-movie`, `series`, `animated-series`, `season` o
 säsonger och avsnitt) eller `null`. `GET /api/samples/:id/:type?tag=` är bilden i original, med `w=200` en liten. Logotypen hämtas
 med `logo.id`, typen `Logo` och `logo.tag`.
 
+## Logotyper (`/api/logos`)
+
+Provkörning: förslag på titellogotyper, inget skrivs till mediaservern. Kräver `POST /logo` i media-image-matcher.
+
+- `GET /api/logos` – inställningar, läget för sökningen och en rad per titel (`status`: `change`, `new`, `same` eller `none`)
+- `POST /api/logos/run`, `/stop` – söker efter logotyper för titlar som saknar svar, eller vars svar är äldre än 30 dagar
+- `POST /api/logos/settings` – `{ mono, shape: wide|none|tall, minWidth, minHeight }`. Förslagen väljs om direkt, utan ny sökning
+- `GET /api/logos/:id` – alla kandidater i ordning, med varför någon valts bort. `POST` söker igen
+
+Svaren sparas i `DATA_DIR/logos/`. Reglerna för valet står i `logos.js`.
+
 ## Adaptern
 
 All kontakt med mediaservern går via `adapters/` (`MediaServerAdapter`, se `adapters/adapter.js`).

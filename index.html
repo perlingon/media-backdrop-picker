@@ -25,6 +25,7 @@
   [role=tablist] { flex: none; display: flex; align-items: end; gap: 2px; height: 34px; padding: 0 8px; background: #101010; box-shadow: inset 0 -1px var(--line); }
   [role=tab] { height: 28px; padding: 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; font-size: 12px; } [role=tab]:hover { color: inherit; }
   [role=tab][aria-selected=true] { background: var(--panel); border-color: var(--line); box-shadow: inset 0 2px var(--accent); } [role=tab]:focus-visible { outline-offset: -3px; }
+  #views { flex: none; display: flex; gap: 4px; height: 34px; padding: 4px 8px 0; background: #101010; } #views a { padding: 3px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; font-size: 13px; } #views a:hover { color: inherit; } #views a[aria-current] { color: var(--text); font-weight: 600; }
   #filters { flex: none; padding: 16px 16px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
   #q { width: 100%; background: var(--field); padding: 6px 10px; } #q::placeholder { color: var(--muted); }
   #f { display: flex; flex-wrap: wrap; gap: 6px; } #f button { padding: 2px 8px; font-size: 12px; }
@@ -96,6 +97,7 @@
 <body>
 <button id="fold" aria-controls="side"></button>
 <aside id="side" aria-label="Titlar">
+  <nav id="views" aria-label="Sida"><a href="?" aria-current="page">Backdrops</a><a href="?view=logos">Logotyper</a></nav>
   <div role="tablist" id="kinds" aria-label="Sort">
     <button role="tab" data-kind="" aria-controls="list">Alla</button><button role="tab" data-kind="Movie" aria-controls="list">Filmer</button><button role="tab" data-kind="Series" aria-controls="list">Serier</button>
   </div>
