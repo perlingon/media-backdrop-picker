@@ -39,6 +39,8 @@ test('letters that cannot be read are left out, also when the language is missin
   assert.equal(why(t, logo('b', null, seen('千の神', { script: 'han' }))), 'oläslig skrift');
   assert.equal(why(t, logo('c', 'en', seen('千の神', { script: 'han' }))), 'oläslig skrift');
   assert.equal(why(t, logo('d', 'ja', seen('SPIRITED AWAY'))), undefined);
+  assert.equal(why(t, logo('f', 'zh', seen('千尋 SPIRITED AWAY'))), 'delvis oläslig skrift');
+  assert.equal(why(t, logo('g', 'en', seen('SPIRITED 口 AWAY'))), undefined);
   // What the reader makes of Cyrillic letters is not the title
   const [bad] = rankLogos(film('Stalker', 'Сталкер', 'ru'), [logo('e', null, seen('CTankep'))], DEFAULTS);
   assert.equal(bad.j.unsure, true);
