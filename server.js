@@ -247,6 +247,26 @@ async function setFirst(it, ov) {
   return writePaths(it, [ov, ...st.filter(p => p !== ov)].slice(0, COUNT));
 }
 
+// ---------- Logotyper: förslag, inget skrivs till Jellyfin (logos.js) ----------
+const FANART_LOGOS = ['hdmovielogo', 'movielogo', 'hdtvlogo', 'clearlogo'];
+async function logosOf(item) {
+  const kind = item.kind === 'series' ? 'tv' : 'movie', { tmdb, tvdb } = item.providerIds;
+  const [d, others, fanart] = await Promise.all([
+    tmdbGet(`/3/${kind}/${tmdb}?append_to_response=images`),              // utan språk: logotyper på alla språk, och den engelska titeln
+    Promise.race([media.remoteImages ? media.remoteImages(item.id, 'Logo') : [], sleep(20000).then(() => [])]).catch(() => []),
+    (kind === 'tv' ? fanartTv(tvdb) : fanartMovie(tmdb)).catch(() => null)]);
+  const candidates = [
+    // SVG finns också som PNG på samma adress
+    ...(d.images?.logos || []).map(l => { const p = l.file_path.replace(/\.svg$/, '.png');
+      return { url: tmdbImg(p, 'original'), thumb: tmdbImg(p, 'w500'), lang: l.iso_639_1 || null, provider: 'TheMovieDb', votes: l.vote_count || 0 }; }),
+    ...FANART_LOGOS.flatMap(k => fanart?.[k] || []).filter(l => /^https:/.test(l.url)).map(l => ({ url: l.url, thumb: l.url.replace('/fanart/', '/preview/'),
+      lang: l.lang && l.lang !== '00' ? l.lang : null, provider: 'Fanart', votes: parseInt(l.likes) || 0 })),
+    ...others.filter(l => !['TheMovieDb', 'Fanart'].includes(l.provider)).map(l => ({ url: l.url, thumb: l.thumb || l.url, lang: l.language, provider: l.provider, votes: l.votes })),
+  ];
+  return { englishName: d.title || d.name || null, originalName: d.original_title || d.original_name || null, originalLanguage: d.original_language || null, candidates };
+}
+const logos = require('./logos').createLogos({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR, find: logosOf });
+
 // ---------- Färdiga bilder och masker till klienterna (masks.js) ----------
 const masks = process.env.MASKS === '0' ? null
   : require('./masks').createMasks({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR });
@@ -376,16 +396,18 @@ async function tmdbGet(p) {
 const FANART = (() => { try { return JSON.parse(fs.readFileSync('/jf/jellyfin.json', 'utf8')).fanart_key || process.env.FANART_KEY || ''; } catch { return process.env.FANART_KEY || ''; } })();
 if (!FANART) console.log('Ingen Fanart-nyckel (fanart_key i jellyfin.json eller FANART_KEY) – säsongstaggar från Fanart används inte');
 const fanartCache = new Map();
-async function fanartTv(tvdb) {
-  if (!FANART || !tvdb) return null;
-  const hit = fanartCache.get(tvdb);
+async function fanartGet(what) {             // 'tv/<tvdb>' eller 'movies/<tmdb>'
+  if (!FANART) return null;
+  const hit = fanartCache.get(what);
   if (hit && Date.now() - hit.at < 30 * 60e3) return hit.data;
-  const r = await fetch(`${process.env.FANART_BASE || 'https://webservice.fanart.tv'}/v3/tv/${tvdb}?api_key=${FANART}`);
+  const r = await fetch(`${process.env.FANART_BASE || 'https://webservice.fanart.tv'}/v3/${what}?api_key=${FANART}`, { signal: AbortSignal.timeout(20000) });
   const data = r.ok ? await r.json() : null;
   if (!r.ok && r.status !== 404) console.error('Fanart', r.status);
-  fanartCache.set(tvdb, { at: Date.now(), data });
+  fanartCache.set(what, { at: Date.now(), data });
   return data;
 }
+const fanartTv = async tvdb => tvdb ? fanartGet('tv/' + tvdb) : null;
+const fanartMovie = tmdb => fanartGet('movies/' + tmdb);
 async function seasonInfo(seasonId) {
   const se = await media.getItem(seasonId);
   if (!se) throw new Error('säsongen finns inte');
@@ -1096,6 +1118,9 @@ const readBody = req => new Promise(resolve => {
   let d = ''; req.on('data', c => d += c); req.on('end', () => { try { resolve(JSON.parse(d || '{}')); } catch { resolve({}); } });
 });
 const HTML_FILE = path.join(__dirname, 'index.html');
+// Logotypsidan har samma stil som väljaren
+const logoPage = () => fs.readFileSync(path.join(__dirname, 'logos.html'), 'utf8')
+  .replace('<!-- stilen ur index.html -->', () => fs.readFileSync(HTML_FILE, 'utf8').match(/<style>[^]*?<\/style>/)[0]);
 
 http.createServer(async (req, res) => {
   try {
@@ -1103,6 +1128,7 @@ http.createServer(async (req, res) => {
     const p = u.pathname;
     if (p.startsWith('/plugin/')) return await handlePlugin(req, res, u, p);
 
+    if (p === '/' && u.searchParams.get('view') === 'logos') return send(res, 200, logoPage(), 'text/html; charset=utf-8');
     if (p === '/' && req.method === 'GET') return send(res, 200, fs.readFileSync(HTML_FILE, 'utf8'), 'text/html; charset=utf-8');
 
     if (p === '/api/items' && req.method === 'GET') {
@@ -1123,6 +1149,15 @@ http.createServer(async (req, res) => {
     if (p === '/api/masks/run' && req.method === 'POST') { masks?.sweep(); return send(res, 202, { started: !!masks }); }
     if (p === '/api/masks/stop' && req.method === 'POST') { masks?.stop(); return send(res, 202, { stopped: !!masks }); }
     if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
+    if (p === '/api/logos' && req.method === 'GET') return send(res, 200, logos.list());
+    if (p === '/api/logos/run' && req.method === 'POST') { logos.run(); return send(res, 202, { started: true }); }
+    if (p === '/api/logos/stop' && req.method === 'POST') { logos.stop(); return send(res, 202, { stopped: true }); }
+    if (p === '/api/logos/settings' && req.method === 'POST') return send(res, 200, logos.change(await readBody(req)));
+    const logo = p.match(/^\/api\/logos\/([0-9a-f]+)$/);
+    if (logo && ['GET', 'POST'].includes(req.method)) {                  // POST = sök igen
+      const found = req.method === 'POST' ? await logos.again(logo[1]) : logos.detail(logo[1]);
+      return found ? send(res, 200, found) : send(res, 404, { error: 'inte sökt än' });
+    }
     if (p === '/api/samples' && req.method === 'GET')
       return send(res, 200, await require('./samples').samples(media, (u.searchParams.get('groups') || '').split(','), parseInt(u.searchParams.get('count') || '0')));
     const sample = req.method === 'GET' && p.match(/^\/api\/samples\/([0-9a-f]+)\/(Backdrop|Primary|Thumb|Logo)$/);

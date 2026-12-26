@@ -90,17 +90,29 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
     if (!folders || Date.now() - foldersAt > 10 * 60e3) { folders = await json('/Library/VirtualFolders'); foldersAt = Date.now(); }
     return folders;
   }
+  /** The options of the library the item is in, or undefined */
+  async function libraryOptions(itemId) {
+    const [anc, vf] = await Promise.all([json(`/Items/${itemId}/Ancestors?userId=${user}`), virtualFolders()]);
+    const ids = new Set((anc || []).map(a => a.Id));
+    return (vf || []).find(f => ids.has(f.ItemId))?.LibraryOptions;
+  }
+  // The item's library decides the language of its metadata, else the server's setting ('sv')
+  let serverLanguage;
+  async function metadataLanguage(itemId) {
+    const own = (await libraryOptions(itemId))?.PreferredMetadataLanguage;
+    if (own) return own.split('-')[0];
+    serverLanguage ??= ((await json('/System/Configuration')).PreferredMetadataLanguage || 'en').split('-')[0];
+    return serverLanguage;
+  }
   const limitCache = new Map();
   async function getBackdropLimit(itemId) {
     const hit = limitCache.get(itemId);
     if (hit && Date.now() - hit.at < 10 * 60e3) return hit.limit;
     let limit = null;
     try {
-      const [item, anc, vf] = await Promise.all([getItem(itemId), json(`/Items/${itemId}/Ancestors?userId=${user}`), virtualFolders()]);
+      const [item, options] = await Promise.all([getItem(itemId), libraryOptions(itemId)]);
       if (item) {
-        const ids = new Set((anc || []).map(a => a.Id));
-        const lib = (vf || []).find(f => ids.has(f.ItemId));
-        const to = lib?.LibraryOptions?.TypeOptions?.find(t => t.Type === item.type);
+        const to = options?.TypeOptions?.find(t => t.Type === item.type);
         const io = to?.ImageOptions?.find(o => o.Type === 'Backdrop');
         if (io && Number.isFinite(io.Limit)) limit = io.Limit;
       }
@@ -117,7 +129,7 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
   }
 
   return { kind: 'jellyfin', listItems, randomItems, getItem, getImages, deleteImage, addImageFromUrl, moveImage, remoteImages,
-    imageUrl, fetchImage, getBackdropLimit, ping };
+    imageUrl, fetchImage, getBackdropLimit, metadataLanguage, ping };
 }
 
 module.exports = { createJellyfinAdapter };
