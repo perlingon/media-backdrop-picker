@@ -42,7 +42,8 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
     if (animated) q.set('genres', ANIMATION.join('|'));
     const found = (await json(`/Items?${q}`)).Items || [];
     return found.filter(i => ['season', 'episode'].includes(kind) || animated === (i.Genres || []).some(g => ANIMATION.includes(g)))
-      .map(i => ({ ...toItem(i), seriesName: i.SeriesName || null }));
+      .map(i => ({ ...toItem(i), seriesName: i.SeriesName || null,
+        parentLogo: i.ParentLogoImageTag ? { id: i.ParentLogoItemId || i.SeriesId, tag: i.ParentLogoImageTag } : null }));
   }
 
   async function getItem(itemId) {
