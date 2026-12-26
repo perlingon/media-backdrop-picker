@@ -1104,7 +1104,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
     if (p === '/api/samples' && req.method === 'GET')
       return send(res, 200, await require('./samples').samples(media, (u.searchParams.get('groups') || '').split(','), parseInt(u.searchParams.get('count') || '0')));
-    const sample = req.method === 'GET' && p.match(/^\/api\/samples\/([0-9a-f]+)\/(Backdrop|Primary|Thumb)$/);
+    const sample = req.method === 'GET' && p.match(/^\/api\/samples\/([0-9a-f]+)\/(Backdrop|Primary|Thumb|Logo)$/);
     if (sample) {
       const small = u.searchParams.get('w') === String(SMALL);
       const r = await media.fetchImage(sample[1], sample[2], 0, { tag: (u.searchParams.get('tag') || '').replace(/[^\w-]/g, ''), ...(small && { maxWidth: SMALL, quality: 80 }) });

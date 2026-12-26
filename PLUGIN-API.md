@@ -94,7 +94,9 @@ Köas när en klient frågar, när backdrop-picker skrivit nya bilder, och efter
 
 För demosidan i media-image-matcher. `GET /api/samples?groups=movie,season&count=24` ger slumpade titlar jämnt fördelade
 på grupperna `movie`, `animated-movie`, `series`, `animated-series`, `season` och `episode`:
-`[{ id, type, tag, name, group }]`. `GET /api/samples/:id/:type?tag=` är bilden i original, med `w=200` en liten.
+`[{ id, type, tag, name, title, logo, group }]`. `title` är seriens namn för säsonger och avsnitt, och `logo` är `{ id, tag }` (seriens för
+säsonger och avsnitt) eller `null`. `GET /api/samples/:id/:type?tag=` är bilden i original, med `w=200` en liten. Logotypen hämtas
+med `logo.id`, typen `Logo` och `logo.tag`.
 
 ## Adaptern
 
