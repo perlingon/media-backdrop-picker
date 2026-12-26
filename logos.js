@@ -50,6 +50,8 @@ function judge(c, title, s) {
     if (UNREADABLE.has(c.lang)) return { reject: 'oläslig skrift' };
     if (seen.script === 'han' && seen.textScore >= SURE) return { reject: 'oläslig skrift' };
   }
+  // Both the title and, say, Chinese characters. One alone may be a letter that was misread
+  if ((seen.text.match(/\p{Script=Han}/gu) || []).length > 1 && seen.textScore >= SURE) return { reject: 'delvis oläslig skrift' };
   if (w < s.minWidth && h < s.minHeight) return { reject: 'för liten' };
   // Language: the wanted one, English, the library's, the film's own (or another where the title is the same), unknown
   const order = [wanted, 'en', title.libraryLanguage, title.originalLanguage];
