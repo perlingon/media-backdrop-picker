@@ -1036,7 +1036,7 @@ async function handlePlugin(req, res, u, p) {
     return send(res, r.code, r.body);
   }
   if (p === '/plugin/masks' && req.method === 'GET') return masks ? send(res, 200, masks.list()) : send(res, 404, { status: 'off' });
-  m = p.match(/^\/plugin\/mask\/([0-9a-f]+)(?:\/(image|mask|tiles|main))?$/);
+  m = p.match(/^\/plugin\/mask\/([0-9a-f]+)(?:\/([a-z]{1,20}))?$/);
   if (m && req.method === 'GET') {
     const tag = u.searchParams.get('tag') || '';
     if (!masks) return send(res, 404, { status: 'off' });

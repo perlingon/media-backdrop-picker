@@ -15,7 +15,7 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
   (on by default) in the plugin's XML config turns it off.
 - **Masks for clients**: any signed-in user may ask for the finished backdrop and the blurred screen background
   (JSON and statuses: `../PLUGIN-API.md`). `GET /BackdropPicker/Masks`, `GET /BackdropPicker/Mask/{itemId}?tag=` and
-  `GET /BackdropPicker/Mask/{itemId}/{image|mask|tiles|main}?tag=&v=&width=`. With `v` (the answer's `version`) the
+  `GET /BackdropPicker/Mask/{itemId}/{image|mask|<layer>}?tag=&v=&width=`. With `v` (the answer's `version`) the
   pictures may be cached forever. 503 with `not-configured`, `backend-error` or `backend-down` when the backend can't answer.
 - **Scheduled task** "Backdrop picker: nightly run" (daily 03:00): starts `/api/run` and follows it.
 - **Dashboard page "Backdrop Picker"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the

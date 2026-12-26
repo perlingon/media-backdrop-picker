@@ -14,7 +14,7 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `GET /plugin/new/:itemId` | Resultatet av senaste jobbet för titeln |
 | `GET /plugin/masks` | Alla färdiga masker (se Masker) |
 | `GET /plugin/mask/:itemId?tag=` | Beslutet och skärmbakgrunden för en backdrop |
-| `GET /plugin/mask/:itemId/{image,mask,tiles,main}?tag=&width=` | En av bilderna |
+| `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=` | En av bilderna |
 
 ## UI:t via Jellyfin
 
@@ -77,7 +77,7 @@ mediaservern ändras aldrig.
 ```
 
 - `image` är backdropen färdig: speglad, flyttad och maskad. `width` ger närmaste bredd uppåt.
-- `tiles` och `main` är lagren i `background.layers`. `background.picture` är platsen på lagren där `image` ska ligga;
+- `<lager>` är namnen i `background.layers`, i dag `tiles` och `main`. `background.picture` är platsen på lagren där `image` ska ligga;
   klienten skalar och beskär lagren därefter.
 - `version` byts när bilden räknats om. Skicka den som `v` till bilderna, så kan de cachas för alltid.
 - Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte

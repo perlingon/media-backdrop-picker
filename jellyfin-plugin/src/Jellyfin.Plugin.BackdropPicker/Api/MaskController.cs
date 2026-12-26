@@ -47,13 +47,13 @@ public partial class MaskController : ControllerBase
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task GetOne([FromRoute] Guid itemId, [FromQuery] string? tag) => Picture(itemId, string.Empty, tag, null, null);
 
-    /// <summary>One of the pictures: image (WebP with alpha), mask (PNG), or a background layer, tiles or main.</summary>
+    /// <summary>One of the pictures: image (WebP with alpha), mask (PNG), or a background layer by its name.</summary>
     /// <param name="itemId">The item that owns the picture.</param>
-    /// <param name="what">image, mask, tiles or main.</param>
+    /// <param name="what">image, mask or the name of a layer.</param>
     /// <param name="tag">Jellyfin's tag for the backdrop.</param>
     /// <param name="v">The version from <see cref="GetOne"/>; with it the answer may be kept for good.</param>
     /// <param name="width">For image: the width wanted. The nearest one that is at least as wide is sent.</param>
-    [HttpGet("Mask/{itemId}/{what:regex(^(image|mask|tiles|main)$)}")]
+    [HttpGet("Mask/{itemId}/{what:regex(^[[a-z]]{{1,20}}$)}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

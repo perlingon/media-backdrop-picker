@@ -14,7 +14,6 @@ const path = require('path');
 const WIDTHS = [1280, 1920];
 const KINDS = ['movie', 'series', 'season'];
 const RETRY = 10 * 60e3;          // a picture that failed is left alone this long, whoever asks for it
-const FILE = { mask: 'image/png', image: 'image/webp', tiles: 'image/webp', main: 'image/webp' };
 
 function createMasks({ media, matcher, dir, log = console }) {
   const ROOT = path.join(dir, 'masks'), INDEX = path.join(ROOT, 'index.json');
@@ -62,7 +61,7 @@ function createMasks({ media, matcher, dir, log = console }) {
     const put = (name, b64) => fs.writeFileSync(path.join(fresh, name), Buffer.from(b64, 'base64'));
     put('mask.png', answer.mask);
     for (const [w, b64] of Object.entries(answer.images)) put(`${w}.webp`, b64);
-    for (const l of answer.background.layers) put(`${l.name}.webp`, l.image);
+    for (const l of answer.background.layers) if (/^[a-z]{1,20}$/.test(l.name)) put(`${l.name}.webp`, l.image);
     const d = answer.decision;
     const meta = {
       stamp: now, version: `${now}-${key.slice(0, 8)}${key.endsWith('-n') ? 'n' : ''}`,
@@ -205,15 +204,15 @@ function createMasks({ media, matcher, dir, log = console }) {
     return { status: 'queued' };
   }
 
-  /** { file, type, version } for one of the pictures: image (the nearest width), mask, tiles or main */
+  /** { file, type, version } for one of the pictures: image (the nearest width), mask, or a background layer by its name */
   function file(id, tag, what, width) {
     const e = entryOf(id, tag), meta = e?.key && metaOf(e.key);
-    if (!meta || !FILE[what]) return null;
+    if (!meta || !(what === 'mask' || what === 'image' || meta.background.layers.some(l => l.name === what))) return null;
     let name = `${what}.webp`;
     if (what === 'mask') name = 'mask.png';
     if (what === 'image') name = `${meta.widths.find(w => w >= (width || 0)) || meta.widths.at(-1)}.webp`;
     const f = path.join(ROOT, e.key, name);
-    return fs.existsSync(f) ? { file: f, type: FILE[what], version: meta.version } : null;
+    return fs.existsSync(f) ? { file: f, type: what === 'mask' ? 'image/png' : 'image/webp', version: meta.version } : null;
   }
 
   return {
