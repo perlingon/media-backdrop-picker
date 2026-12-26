@@ -19,7 +19,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.5.0: the plugin is now called Key Art Lab (settings, schedules and libraries follow along). New scheduled task: Generate masks and backgrounds. New titles get their masks right away. New look for the picker.",
+  "changelog": "0.6.0: backdrops and logos in one view, with suggestions one title at a time. Backdrops keep their order when Jellyfin saves a title or restarts.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "thumbnail.png",
