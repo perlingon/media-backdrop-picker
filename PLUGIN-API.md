@@ -12,6 +12,9 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `GET /plugin/check/:itemId` | Senaste kontrollens resultat |
 | `POST /plugin/new/:itemId` | Ny titel: väljer backdrops direkt i bakgrunden (se nedan). `{ status, kind }` |
 | `GET /plugin/new/:itemId` | Resultatet av senaste jobbet för titeln |
+| `GET /plugin/masks` | Alla färdiga masker (se Masker) |
+| `GET /plugin/mask/:itemId?tag=` | Beslutet och skärmbakgrunden för en backdrop |
+| `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=` | En av bilderna |
 
 ## UI:t via Jellyfin
 
@@ -55,6 +58,44 @@ Som `backdrop-watchdog.js` för en titel: jämför backdrop 0 med sparat val via
 och delar "redan kontrollerad"-filen `backdrop-watchdog.json`. Vid avvikelse tillämpas valet igen,
 utom för titlar som markerats klara utan override.
 
+## Masker (`/plugin/mask`)
+
+För klienter som visar backdropen maskad ovanpå en suddig skärmbakgrund. media-image-matcher räknar (`POST /mask`,
+fältens betydelse står i dess `backdrop_mask/README.md`), backdrop-picker köar, sparar och lämnar ut. Bilderna i
+mediaservern ändras aldrig.
+
+`tag` är mediaserverns bildtagg för backdropen. Finns svaret:
+
+```json
+{ "itemId": "…", "tag": "…", "version": "1.1.1-1a2b3c4d", "rules": 1, "render": 1, "recipe": 1,
+  "mirror": true, "shift": 0, "fill": "none", "fadeRight": false, "solidLeft": false, "solidRight": false,
+  "widths": [1280, 1920],
+  "background": { "layers": [{ "name": "tiles", "blend": [["overlay", 1]] }],
+                  "screen": { "left": 0.24, "top": 0, "width": 0.69, "height": 0.74 },
+                  "picture": { "left": 0.54, "top": 0, "width": 0.41, "height": 0.44 },
+                  "edges": { "left": "#101010" }, "client": { } } }
+```
+
+- `image` är backdropen färdig: speglad, flyttad och maskad. `width` ger närmaste bredd uppåt.
+- `<lager>` är namnen i `background.layers`, i dag `tiles` och `main`. `background.picture` är platsen på lagren där `image` ska ligga;
+  klienten skalar och beskär lagren därefter.
+- `version` byts när bilden räknats om. Skicka den som `v` till bilderna, så kan de cachas för alltid.
+- Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte
+  16:9, för liten eller fel sorts titel), `failed` (försöks igen efter 10 minuter), `off`.
+
+`/plugin/masks` svarar `{ rules, ready, mirrored }` med taggar, så att klienten i förväg vet vilka bilder som är speglade.
+En titel med egen thumb speglas inte, eftersom korten visar thumben.
+
+Köas när en klient frågar, när backdrop-picker skrivit nya bilder, och efter nattkörningen (allt som saknas eller har en
+äldre version av reglerna). `POST /api/masks/run` går igenom allt direkt, `GET /api/masks` visar läget. Sparas i
+`DATA_DIR/masks/` och städas när bilden inte längre används.
+
+## Slumpade bilder (`/api/samples`)
+
+För demosidan i media-image-matcher. `GET /api/samples?groups=movie,season&count=24` ger slumpade titlar jämnt fördelade
+på grupperna `movie`, `animated-movie`, `series`, `animated-series`, `season` och `episode`:
+`[{ id, type, tag, name, group }]`. `GET /api/samples/:id/:type?tag=` är bilden i original, med `w=200` en liten.
+
 ## Adaptern
 
 All kontakt med mediaservern går via `adapters/` (`MediaServerAdapter`, se `adapters/adapter.js`).
@@ -65,6 +106,7 @@ All kontakt med mediaservern går via `adapters/` (`MediaServerAdapter`, se `ada
 - `PICKER_KEY` – delad nyckel (krävs för `/plugin/*`)
 - `MEDIA_SERVER` – `jellyfin` (standard)
 - `RANKED_MAX` – hur många rangordnade bilder som sparas per titel (30)
+- `MASKS` – `0` stänger av maskerna
 - `DEVICE_NAME` – enhetsnamn i Jellyfins auth-header (`picker`)
 
 ## Engångsjobb: återställ val för titlar markerade som klara
