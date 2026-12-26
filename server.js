@@ -92,7 +92,7 @@ let itemsCache = null, itemsAt = 0;
 async function getItems(force) {
   if (!force && itemsCache && Date.now() - itemsAt < 10 * 60e3) return itemsCache;
   itemsCache = (await media.listItems({ kinds: ['movie', 'series'] }))
-    .map(i => ({ id: i.id, name: i.name, year: i.year, type: i.type, tmdb: i.providerIds.tmdb || null }));
+    .map(i => ({ id: i.id, name: i.name, year: i.year, type: i.type, tmdb: i.providerIds.tmdb || null, added: i.added || null, tag: i.backdropTags?.[0] || null }));
   itemsAt = Date.now();
   return itemsCache;
 }
@@ -229,6 +229,7 @@ async function writePaths(it, paths) {
     if (imgs.length) { const seen = load(SEENF); seen[it.id] = `${imgs[0].tag}|${paths[0]}`; save(SEENF, seen); }
   } catch {}
   await refreshCache(it.id);
+  itemsAt = 0;                                        // listan ska få bildens nya tagg
   masks?.changed(it.id);
   return { status: 'ok', paths };
 }
@@ -247,7 +248,7 @@ async function setFirst(it, ov) {
   return writePaths(it, [ov, ...st.filter(p => p !== ov)].slice(0, COUNT));
 }
 
-// ---------- Logotyper: förslag, inget skrivs till Jellyfin (logos.js) ----------
+// ---------- Logotyper (logos.js) ----------
 const FANART_LOGOS = ['hdmovielogo', 'movielogo', 'hdtvlogo', 'clearlogo'];
 async function logosOf(item) {
   const kind = item.kind === 'series' ? 'tv' : 'movie', { tmdb, tvdb } = item.providerIds;
@@ -294,6 +295,7 @@ async function runBatch() {
     const todo = items.filter(it => needsWork(it, state, ovr, rev));
     job.total = todo.length;
     for (const it of todo) {
+      if (job.stopped) break;
       if (busy.has(it.id)) { job.done++; continue; }
       busy.add(it.id);
       try {
@@ -306,10 +308,11 @@ async function runBatch() {
       await sleep(120);
     }
     // Säsonger i batchkörningen: alla serier, men bara säsonger som saknar backdrop (även nya säsonger i gamla serier)
-    if (process.env.SEASONS !== '0') {
+    if (process.env.SEASONS !== '0' && !job.stopped) {
       const series = items.filter(it => it.type === 'Series');
       job.total += series.length;
       for (const it of series) {
+        if (job.stopped) break;
         try {
           const r = await fillSeasons(it.id);
           if (r.filled) job.log.push(`✔ ${it.name}: ${r.filled} säsong${r.filled > 1 ? 'er' : ''}`);
@@ -321,6 +324,117 @@ async function runBatch() {
   } catch (e) { job.log.push('Fel: ' + e.message); }
   job.running = false; job.finished = Date.now();
   console.log(`Batch klar: ${job.done}/${job.total}`);
+}
+
+// ---------- Skanna: backdrops till nya titlar, sedan logotyper, sedan masker ----------
+let scan = { running: false, phase: null, stopped: false, error: null, finished: null };
+async function runScan() {
+  if (scan.running) return;
+  const mine = scan = { running: true, phase: 'backdrops', stopped: false, error: null, finished: null };
+  try {
+    await runBatch();
+    while (job.running) await sleep(1000);                       // en körning som redan var igång
+    if (!mine.stopped) { mine.phase = 'logos'; await logos.run(); while (logos.job().running) await sleep(1000); mine.error = logos.job().error; }
+    if (!mine.stopped && masks) { mine.phase = 'masks'; await masks.sweep(); while (!mine.stopped && masks.status().pass?.running) await sleep(1000); }
+  } catch (e) { mine.error = e.message; console.error('skanning', e.message); }
+  mine.running = false; mine.phase = null; mine.finished = Date.now();
+}
+function stopScan() {
+  scan.stopped = true;
+  if (scan.phase === 'backdrops') job.stopped = true;
+  if (scan.phase === 'logos') logos.stop();
+  if (scan.phase === 'masks') masks?.stop();
+}
+function scanStatus() {
+  const p = { backdrops: job, logos: logos.job(), masks: masks?.status().pass }[scan.phase];
+  return { ...scan, done: p?.done || 0, total: p?.total || 0, last: scan.finished || Math.max(0, ...[...logos.lines.values()].map(l => l.at || 0)) || null };
+}
+
+// ---------- Titlarna i Översikt och Förslag ----------
+const DONEF = path.join(DIR, 'taken.json');               // titlar du sagt "Ta den" till: hur det var innan, för Ångra
+const LATERF = path.join(DIR, 'later.json');              // titlar du sparat till senare
+/** new = nytt logotypförslag att ta ställning till, help = ingen bild dög, wait = inte färdigskannad, done = klar */
+function stateOf(it, backdrop, line, reviewed) {
+  if (!it.tmdb) return reviewed ? 'done' : 'help';
+  if (backdrop === 'pending' || !line) return 'wait';
+  if (logos.choices[it.id]) return 'done';
+  if (line.status === 'change' || line.status === 'new') return 'new';
+  return (line.status === 'none' && line.current) || (backdrop === 'none' && !reviewed) ? 'help' : 'done';
+}
+async function titles() {
+  const state = load(STATE), ovr = load(OVRF), rev = load(REVF), later = load(LATERF);
+  return (await getItems()).map(it => {
+    const backdrop = !it.tmdb ? 'noid' : state[it.id] === 'none' ? 'none' : needsWork(it, state, ovr, rev) ? 'pending' : 'done';
+    const line = logos.lines.get(it.id), choice = logos.choices[it.id];
+    return { id: it.id, name: it.name, year: it.year, type: it.type, added: it.added, tag: it.tag, backdrop, busy: busy.has(it.id), override: !!overrideFor(it, ovr),
+      logo: choice ? 'taken' : line?.status || null, unsure: !choice && !!line?.unsure, state: stateOf(it, backdrop, line, !!rev[it.id]), later: later[it.id] || null };
+  });
+}
+function chooseBackdrop(it, p) {
+  const ovr = load(OVRF); delete ovr[it.tmdb]; delete ovr[it.name]; if (p !== 'auto') ovr[it.name] = p; save(OVRF, ovr);
+  startJob(it, () => p === 'auto' ? fullApply(it) : setFirst(it, p));
+}
+const setReviewed = (id, on) => { const rev = load(REVF); if (on) rev[id] = rev[id] || new Date().toISOString(); else delete rev[id]; save(REVF, rev); };
+/** Jellyfin kan ge backdropen en ny tagg när en annan bild sparas */
+const rewritten = id => { itemsAt = 0; masks?.changed(id); };
+/** "Ta den": logotypen sparas, en annan backdrop läggs först om en valts, och titeln är klar */
+async function takeTitle(it, { logo, backdrop }) {
+  if (backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
+  const st = load(STATE)[it.id], was = { reviewed: !!load(REVF)[it.id], override: overrideFor(it, load(OVRF)), paths: Array.isArray(st) ? st : null };
+  if (logo !== undefined) {
+    const c = logo && logo !== 'current' ? logos.candidate(it.id, logo) : null;
+    if (logo && logo !== 'current' && !c) throw new Error('logotypen finns inte bland förslagen');
+    await logos.take(it.id, c ? c.url : logo);
+    rewritten(it.id);
+  }
+  if (backdrop) chooseBackdrop(it, backdrop);
+  setReviewed(it.id, true);
+  const done = load(DONEF), old = done[it.id];
+  // Det som gällde före det första valet
+  done[it.id] = { at: Date.now(), was: old?.was || was, backdrop: !!backdrop || !!old?.backdrop }; save(DONEF, done);
+  const later = load(LATERF); if (later[it.id]) { delete later[it.id]; save(LATERF, later); }
+}
+async function undoTitle(it) {
+  const done = load(DONEF), d = done[it.id];
+  if (d?.backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
+  await logos.undo(it.id);
+  rewritten(it.id);
+  if (d?.backdrop) {
+    const ovr = load(OVRF); delete ovr[it.name]; delete ovr[it.tmdb]; if (d.was.override) ovr[it.name] = d.was.override; save(OVRF, ovr);
+    startJob(it, () => d.was.paths ? writePaths(it, d.was.paths) : fullApply(it));
+  }
+  setReviewed(it.id, !!d?.was.reviewed);
+  if (d) { delete done[it.id]; save(DONEF, done); }
+}
+
+// ---------- Förhandsvisningen: bilden, masken och bakgrunden som appen ritar dem ----------
+const previews = new Map();                                // backdrops som provas utan att ligga i Jellyfin
+const drawn = (m, image, layer) => ({ image, layers: m.background.layers.map(l => ({ blend: l.blend, src: layer(l) })),
+  screen: m.background.screen, picture: m.background.picture, edges: m.background.edges, client: m.background.client });
+function previewOf(p) {
+  if (!previews.has(p)) {
+    const made = (async () => {
+      const r = await fetch(MATCHER + '/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: tmdbImg(p, 'w1280'), widths: [1280] }), signal: AbortSignal.timeout(120000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error('media-image-matcher: ' + (j.error || r.status));
+      return j.unsupported ? { status: 'unsupported' } : drawn(j, 'data:image/webp;base64,' + Object.values(j.images)[0], l => 'data:image/webp;base64,' + l.image);
+    })();
+    previews.set(p, made); made.catch(() => previews.delete(p));
+    if (previews.size > 12) previews.delete(previews.keys().next().value);
+  }
+  return previews.get(p);
+}
+const okPath = p => typeof p === 'string' && (/^\/[\w.-]+$/.test(p) || /^https?:\/\/[^\s"'<>]+$/.test(p));
+function sendMask(req, res, u, id, tag, what) {
+  const found = masks.file(id, tag, what, parseInt(u.searchParams.get('width') || '0'));
+  if (!found) return false;
+  // Med rätt version i adressen ändras svaret aldrig
+  const fixed = u.searchParams.get('v') === found.version;
+  const body = fs.readFileSync(found.file);
+  res.writeHead(200, { 'Content-Type': found.type, 'Content-Length': body.length, ETag: `"${found.version}"`,
+    'Cache-Control': fixed ? 'private, max-age=31536000, immutable' : 'private, no-cache' });
+  res.end(body);
+  return true;
 }
 
 // ---------- Återställ val för titlar markerade som klara ----------
@@ -1006,7 +1120,8 @@ async function checkItem(id, dry) {
   return { status: 'drift', what, action: started ? 'reapply' : 'busy' };
 }
 function startCheck(id, dry) {
-  if (!checkJobs.has(id)) checkJobs.set(id, checkItem(id, dry)
+  if (!checkJobs.has(id)) checkJobs.set(id, Promise.all([checkItem(id, dry), dry ? null : logos.check(id).catch(e => ({ status: 'error', error: e.message }))])
+    .then(([r, logo]) => ({ ...r, ...(logo && logo.status !== 'none' && { logo }) }))
     .then(r => (checkResults[id] = { ...r, at: Date.now() }))
     .catch(e => (checkResults[id] = { status: 'error', error: e.message, at: Date.now() }))
     .finally(() => checkJobs.delete(id)));
@@ -1048,6 +1163,7 @@ async function newItem(id) {
   // Masken görs också när väljaren inget väljer: då är det Jellyfins egen backdrop som visas
   if (!it.tmdb) { masks?.changed(it.id); return { status: 'noid', kind: x.kind }; }
   if (!needsWork(it, load(STATE), load(OVRF))) { await maskAll(it); return { status: 'has-choice', kind: x.kind }; }
+  logos.again(it.id).catch(e => console.error(it.name, 'logotyper', e.message));      // till Förslag
   const started = startJob(it, async () => {
     try {
       const r = await fullApply(it);
@@ -1083,15 +1199,7 @@ async function handlePlugin(req, res, u, p) {
     const tag = u.searchParams.get('tag') || '';
     if (!masks) return send(res, 404, { status: 'off' });
     if (!/^[\w-]+$/.test(tag)) return send(res, 400, { error: 'tag saknas' });
-    const found = m[2] && masks.file(m[1], tag, m[2], parseInt(u.searchParams.get('width') || '0'));
-    if (found) {
-      // Med rätt version i adressen ändras svaret aldrig
-      const fixed = u.searchParams.get('v') === found.version;
-      const body = fs.readFileSync(found.file);
-      res.writeHead(200, { 'Content-Type': found.type, 'Content-Length': body.length, ETag: `"${found.version}"`,
-        'Cache-Control': fixed ? 'private, max-age=31536000, immutable' : 'private, no-cache' });
-      return res.end(body);
-    }
+    if (m[2] && sendMask(req, res, u, m[1], tag, m[2])) return;
     const r = await masks.get(m[1], tag);
     if (m[2] && !r.status) return send(res, 404, { status: 'none' });       // bakgrundslagret finns inte för den här bilden
     return send(res, r.status ? 404 : 200, r);
@@ -1117,10 +1225,10 @@ const send = (res, code, body, type = 'application/json') => {
 const readBody = req => new Promise(resolve => {
   let d = ''; req.on('data', c => d += c); req.on('end', () => { try { resolve(JSON.parse(d || '{}')); } catch { resolve({}); } });
 });
-const HTML_FILE = path.join(__dirname, 'index.html');
-// Logotypsidan har samma stil som väljaren
-const logoPage = () => fs.readFileSync(path.join(__dirname, 'logos.html'), 'utf8')
-  .replace('<!-- stilen ur index.html -->', () => fs.readFileSync(HTML_FILE, 'utf8').match(/<style>[^]*?<\/style>/)[0]);
+// Gränssnittet är en enda sida, hopsatt av filerna i ui/: pluginen släpper bara fram själva sidan och api/, img/ och poster/
+const UI = path.join(__dirname, 'ui');
+const page = () => fs.readFileSync(path.join(UI, 'index.html'), 'utf8')
+  .replace(/<!-- (\w+\.(css|js)) -->/g, (_, f, kind) => { const t = fs.readFileSync(path.join(UI, f), 'utf8'); return kind === 'css' ? `<style>\n${t}</style>` : `<script>\n${t}</script>`; });
 
 http.createServer(async (req, res) => {
   try {
@@ -1128,8 +1236,44 @@ http.createServer(async (req, res) => {
     const p = u.pathname;
     if (p.startsWith('/plugin/')) return await handlePlugin(req, res, u, p);
 
-    if (p === '/' && u.searchParams.get('view') === 'logos') return send(res, 200, logoPage(), 'text/html; charset=utf-8');
-    if (p === '/' && req.method === 'GET') return send(res, 200, fs.readFileSync(HTML_FILE, 'utf8'), 'text/html; charset=utf-8');
+    if (p === '/' && req.method === 'GET') return send(res, 200, page(), 'text/html; charset=utf-8');
+
+    if (p === '/api/titles' && req.method === 'GET') { if (u.searchParams.has('refresh')) itemsAt = 0; return send(res, 200, { titles: await titles(), scan: scanStatus() }); }
+    if (p === '/api/scan' && req.method === 'POST') { runScan(); return send(res, 202, scanStatus()); }
+    if (p === '/api/scan' && req.method === 'DELETE') { stopScan(); return send(res, 202, scanStatus()); }
+    if (p === '/api/scan' && req.method === 'GET') return send(res, 200, scanStatus());
+    if (p === '/api/preview' && req.method === 'POST') {
+      const { path: want } = await readBody(req);
+      return okPath(want) ? send(res, 200, await previewOf(want)) : send(res, 400, { error: 'ogiltig bild' });
+    }
+    const t = p.match(/^\/api\/title\/([0-9a-f]+)\/(take|undo|later)$/);
+    if (t && req.method === 'POST') {
+      const it = (await getItems()).find(i => i.id === t[1]), body = await readBody(req);
+      if (!it) return send(res, 404, { error: 'okänt objekt' });
+      if (t[2] === 'later') { const later = load(LATERF); if (body.on === false) delete later[it.id]; else later[it.id] = Date.now(); save(LATERF, later); }
+      if (t[2] === 'undo') await undoTitle(it);
+      if (t[2] === 'take') {
+        if (body.backdrop && body.backdrop !== 'auto' && !okPath(body.backdrop)) return send(res, 400, { error: 'ogiltig bild' });
+        await takeTitle(it, body);
+      }
+      return send(res, 200, { ok: true });
+    }
+    const mask = req.method === 'GET' && p.match(/^\/api\/mask\/([0-9a-f]+)(?:\/([a-z]{1,20}))?$/);
+    if (mask) {
+      const tag = u.searchParams.get('tag') || '';
+      if (!masks || !/^[\w-]+$/.test(tag)) return send(res, 200, { status: 'off' });
+      if (mask[2]) return sendMask(req, res, u, mask[1], tag, mask[2]) || send(res, 404, { status: 'none' });
+      const r = await masks.get(mask[1], tag), src = what => `api/mask/${mask[1]}/${what}?tag=${tag}&v=${r.version}`;
+      return send(res, 200, r.status ? r : drawn(r, src('image') + '&width=1920', l => src(l.name)));
+    }
+    const crop = req.method === 'GET' && p.match(/^\/api\/logos\/([0-9a-f]+)\/crop\/([0-9a-f]{16})$/);
+    if (crop) {
+      const c = logos.candidate(crop[1], crop[2]);
+      if (!c) return send(res, 404, { error: 'okänd logotyp' });
+      const body = await logos.crop(c.url);
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': body.length, 'Cache-Control': 'private, max-age=86400' });
+      return res.end(body);
+    }
 
     if (p === '/api/items' && req.method === 'GET') {
       const items = await getItems(u.searchParams.has('refresh'));
@@ -1226,6 +1370,7 @@ http.createServer(async (req, res) => {
           jfCount: count,
           jfBackdrops: jfb,
           busy: busy.has(it.id),
+          taken: !!load(DONEF)[it.id],
           pending,
           backdrops: (d.backdrops || []).sort((a, b) => ((a.iso_639_1 === null ? 0 : 1) - (b.iso_639_1 === null ? 0 : 1)) || ((sp[a.file_path] ? 1 : 0) - (sp[b.file_path] ? 1 : 0)) || rank(a, b))
             .map(b => ({ path: b.file_path, provider: b.provider || null, thumb: b.thumb || null, lang: tg.has(b.file_path) ? null : b.iso_639_1, textGuess: tg.has(b.file_path) || undefined, oneSeason: one || undefined, votes: b.vote_count, avg: b.vote_average, w: b.width, h: b.height, seasons: sp[b.file_path] || null, episode: ep[b.file_path] || null, used: usedP.has(b.file_path), people: ppl[b.file_path] ?? null, keyart: !!ka[b.file_path] }))
@@ -1234,11 +1379,9 @@ http.createServer(async (req, res) => {
       }
       if (action === '/override' && req.method === 'POST') {
         const body = await readBody(req);
-        if (!body.path || !(/^\/[\w.-]+$/.test(body.path) || /^https?:\/\/[^\s"'<>]+$/.test(body.path))) return send(res, 400, { error: 'ogiltig bild' });
+        if (!okPath(body.path)) return send(res, 400, { error: 'ogiltig bild' });
         if (busy.has(it.id)) return send(res, 409, { error: 'titeln uppdateras redan' });
-        const ovr = load(OVRF); delete ovr[it.tmdb]; ovr[it.name] = body.path; save(OVRF, ovr);
-        const rev = load(REVF); rev[it.id] = new Date().toISOString(); save(REVF, rev);
-        startJob(it, () => setFirst(it, body.path));
+        chooseBackdrop(it, body.path); setReviewed(it.id, true);
         return send(res, 202, { queued: true });
       }
       if (action === '/override' && req.method === 'DELETE') {

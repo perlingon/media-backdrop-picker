@@ -118,3 +118,48 @@ test('searches the library, keeps the answers and chooses again when the setting
   rules = undefined; await logos.run();
   assert.match(logos.list().job.error, /behöver uppdateras/);
 });
+
+test('takes a logo, keeps a copy of the old one and puts it back', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logos-')), png = Buffer.from('cropped');
+  const matcher = http.createServer((req, res) => {
+    let d = ''; req.on('data', c => d += c); req.on('end', () => {
+      if (req.method === 'GET') return res.end(JSON.stringify({ ok: true, logo: 1 }));
+      const body = JSON.parse(d);
+      if (req.url === '/logo/crop') return res.end(JSON.stringify({ image: png.toString('base64'), width: 800, height: 200 }));
+      res.end(JSON.stringify({ logos: Object.fromEntries([...(body.urls || []), ...Object.keys(body.images || {})].map(k => [k, seen('ALIEN')])) }));
+    });
+  });
+  await new Promise(r => matcher.listen(0, '127.0.0.1', r));
+  t.after(() => { matcher.close(); fs.rmSync(dir, { recursive: true }); });
+  const has = { a1: Buffer.from('old'), b2: null }, tags = { a1: 'old', b2: null }; let writes = 0, broken = false;
+  const put = (id, data) => { writes++; has[id] = data; tags[id] = data ? 'tag' + writes : null; };
+  const item = id => ({ id, kind: 'movie', type: 'Movie', name: 'Alien', year: 1979, providerIds: { tmdb: id }, imageTags: tags[id] ? { Logo: tags[id] } : {} });
+  const media = { listItems: async () => Object.keys(has).map(item), getItem: async id => item(id), fetchImage: async id => new Response(has[id]), metadataLanguage: async () => 'sv',
+    setImage: async (id, type, data) => { if (broken) throw new Error('Jellyfin 500'); put(id, data); }, deleteImage: async id => put(id, null) };
+  const find = async () => ({ englishName: 'Alien', originalName: 'Alien', originalLanguage: 'en', candidates: [logo('http://x/one', 'en'), logo('http://x/two', 'en')] });
+  const make = () => createLogos({ media, matcher: `http://127.0.0.1:${matcher.address().port}`, dir, find, log: { log() {}, error() {} } });
+  let logos = make(); await logos.run();
+
+  await assert.rejects(logos.take('a1', 'http://evil/x'), /finns inte/);
+  broken = true; await assert.rejects(logos.take('a1', 'http://x/one'), /500/); broken = false;
+  assert.equal(writes, 0); assert.deepEqual(logos.choices, {});
+
+  await logos.take('a1', 'http://x/one'); assert.deepEqual(has.a1, png);
+  await logos.take('a1', 'http://x/two');                             // changing one's mind keeps the first copy
+  await logos.take('b2', 'http://x/one'); await logos.take('b2', 'current');
+  logos = make();                                                      // after a restart
+  assert.equal(logos.detail('a1').choice.url, 'http://x/two');
+  assert.equal(logos.detail('a1').current.tag, tags.a1);
+
+  assert.equal((await logos.check('a1')).status, 'ok');
+  tags.a1 = 'moved'; const before = writes;                            // the same file with another tag
+  assert.equal((await logos.check('a1')).status, 'ok'); assert.equal(writes, before);
+  has.a1 = Buffer.from('from another source'); tags.a1 = 'other';
+  assert.equal((await logos.check('a1')).status, 'restored'); assert.deepEqual(has.a1, png);
+
+  await logos.undo('a1'); await logos.undo('b2');
+  assert.equal(has.a1.toString(), 'old'); assert.equal(has.b2, null); assert.deepEqual(logos.choices, {});
+  assert.equal((await logos.check('a1')).status, 'none');
+  await logos.take('a1', null); assert.equal(has.a1, null);
+  await logos.undo('a1'); assert.equal(has.a1.toString(), 'old');
+});

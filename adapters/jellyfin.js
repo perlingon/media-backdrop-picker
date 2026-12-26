@@ -22,7 +22,7 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
     },
     seriesId: i.SeriesId || null, seasonNumber: i.Type === 'Season' ? (i.IndexNumber ?? 0) : (i.ParentIndexNumber ?? null),
     index: i.IndexNumber ?? null,
-    imageTags: i.ImageTags || {}, backdropTags: i.BackdropImageTags || [],
+    imageTags: i.ImageTags || {}, backdropTags: i.BackdropImageTags || [], added: i.DateCreated || null,
   });
 
   async function listItems(filter = {}) {
@@ -31,7 +31,7 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
       return (r.Items || []).map(toItem);
     }
     const types = (filter.kinds || ['movie', 'series']).map(k => TYPE_OF_KIND[k]).filter(Boolean).join(',');
-    const r = await json(`/Items?userId=${user}&includeItemTypes=${types}&recursive=true&fields=ProviderIds&sortBy=SortName`);
+    const r = await json(`/Items?userId=${user}&includeItemTypes=${types}&recursive=true&fields=ProviderIds,DateCreated&sortBy=SortName`);
     return (r.Items || []).map(toItem);
   }
 
@@ -59,6 +59,9 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
   }
 
   const deleteImage = (itemId, type, index) => req(`/Items/${itemId}/Images/${type}/${index}`, { method: 'DELETE' });
+  /** Puts the picture there, in place of the one of that type. Jellyfin wants the bytes as base64 */
+  const setImage = (itemId, type, data, contentType) =>
+    req(`/Items/${itemId}/Images/${type}`, { method: 'POST', headers: { 'Content-Type': contentType }, body: data.toString('base64') });
   const addImageFromUrl = (itemId, type, url) =>
     req(`/Items/${itemId}/RemoteImages/Download?type=${type}&imageUrl=${encodeURIComponent(url)}`, { method: 'POST' });
   const moveImage = (itemId, type, index, newIndex) =>
@@ -128,7 +131,7 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
     return { ok: true, name: 'Jellyfin', version: j.Version || null };
   }
 
-  return { kind: 'jellyfin', listItems, randomItems, getItem, getImages, deleteImage, addImageFromUrl, moveImage, remoteImages,
+  return { kind: 'jellyfin', listItems, randomItems, getItem, getImages, deleteImage, setImage, addImageFromUrl, moveImage, remoteImages,
     imageUrl, fetchImage, getBackdropLimit, metadataLanguage, ping };
 }
 
