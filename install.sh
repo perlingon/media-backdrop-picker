@@ -139,7 +139,7 @@ else
     for d in "$PLUGINS"/*/; do
         if [ ! -f "${d}meta.json" ]; then
             # a half-removed folder of the plugin (no meta.json left) from an earlier failed run
-            case "$(basename "$d")" in BackdropPicker_*|"Backdrop Picker_"*|"Backdrops Enhanced_"*) LEFT=1 ;; esac
+            case "$(basename "$d")" in BackdropPicker_*|"Backdrop Picker_"*|"Key Art Lab_"*) LEFT=1 ;; esac
             continue
         fi
         grep -q "$GUID" "${d}meta.json" || continue
@@ -149,12 +149,12 @@ else
     INSTALL=1
     if [ -n "$HAVE" ] && ! newer "$WANT" "$HAVE"; then INSTALL=0; fi
     if [ $INSTALL = 0 ] && [ $LEFT = 0 ]; then
-        say "plugin: Backdrops Enhanced $HAVE finns redan i Jellyfin (repot har $WANT), inget att göra"
+        say "plugin: Key Art Lab $HAVE finns redan i Jellyfin (repot har $WANT), inget att göra"
     else
         OK=1
         TMP=$(mktemp -d)
         if [ $INSTALL = 1 ]; then
-            say "plugin: installerar Backdrops Enhanced $WANT${HAVE:+ (ersätter $HAVE)} i $PLUGINS"
+            say "plugin: installerar Key Art Lab $WANT${HAVE:+ (ersätter $HAVE)} i $PLUGINS"
             URL="https://github.com/$REPO/releases/download/plugin-v$WANT/BackdropPicker_$WANT.zip"
             if [ $DRY = 1 ]; then
                 echo "  (torrkörning) hämtar $URL" >&2
@@ -181,7 +181,7 @@ else
                         # with meta.json: every version of the plugin goes when a new one is installed
                         [ $INSTALL = 1 ] && grep -q "$GUID" "${d}meta.json" || continue
                     else
-                        case "$n" in BackdropPicker_*|"Backdrop Picker_"*|"Backdrops Enhanced_"*) ;; *) continue ;; esac
+                        case "$n" in BackdropPicker_*|"Backdrop Picker_"*|"Key Art Lab_"*) ;; *) continue ;; esac
                     fi
                     say "plugin: tar bort $n"
                     run rm -rf "${d%/}" || say "plugin: OBS: kunde inte ta bort $d helt; ta bort den för hand"
@@ -226,6 +226,6 @@ echo
 curl -s -H "X-Picker-Key: $KEY" "$URL/plugin/health"
 echo
 echo
-say "klart. I Jellyfin: Plugins → Backdrops Enhanced"
+say "klart. I Jellyfin: Plugins → Key Art Lab"
 say "  Backend URL: http://${HOST:-<serverns-ip>}:$PORT"
 say "  Key:         värdet av PICKER_KEY i $ENV_FILE"

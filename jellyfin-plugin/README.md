@@ -1,4 +1,4 @@
-# Backdrops Enhanced – Jellyfin plugin
+# Key Art Lab – Jellyfin plugin
 
 Automatically filters and picks textless backdrops for films, shows and seasons, and generates smart masks and
 backgrounds for clients that show them. (Called Backdrop Picker before 0.5.0. The assembly, the GUID, the routes under
@@ -8,7 +8,7 @@ library had the old image fetcher ticked, the plugin puts in the new name when J
 Thin plugin for Jellyfin 12.4. All image logic stays in the picker backend (`../server.js`);
 the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer to Jellyfin.
 
-- **Image fetcher "Backdrops Enhanced"** for Movie, Series and Season: backdrops in the picker's
+- **Image fetcher "Key Art Lab"** for Movie, Series and Season: backdrops in the picker's
   order (falling `CommunityRating`, language-neutral), plus a fallback season poster.
   The count follows the library's backdrop limit for the item's type.
 - **After an update** of a film or show (20 s debounce): with *Fill with other sources* off,
@@ -25,7 +25,7 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
 - **Scheduled task** "Pick textless backdrops" (daily 03:00): starts `/api/run` and follows it.
 - **Scheduled task** "Generate masks and backgrounds" (daily 04:00): starts `/api/masks/run` and follows it. Makes
   what is missing or was made with older rules. Stopping the task stops the backend too; the next run goes on from there.
-- **Dashboard page "Backdrops Enhanced"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
+- **Dashboard page "Key Art Lab"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
   dashboard. The plugin passes the UI's requests (`/`, `/api/*`, `/img/*`, `/poster/*`) on to the
   backend with the key, so the browser never needs port 3030. An iframe can't send Jellyfin's auth
   header, so the page first asks `POST /BackdropPicker/Ui/Session` (admin) for a random token that is
@@ -41,13 +41,13 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
    repository or an earlier run), so both ways can be used side by side.
 2. Dashboard → Plugins → Repositories → add
    `https://github.com/perlingon/media-backdrop-picker/releases/latest/download/manifest.json`.
-   Then install "Backdrops Enhanced" from the catalog and restart Jellyfin. Jellyfin offers updates
+   Then install "Key Art Lab" from the catalog and restart Jellyfin. Jellyfin offers updates
    from the same repository. (Manual install still works: unzip `BackdropPicker_<version>.zip` into a
    folder `BackdropPicker_<version>` in Jellyfin's plugins folder. Remove a manually installed
    folder before installing from the repository.)
-3. Dashboard → Plugins → Backdrops Enhanced: backend URL and key.
+3. Dashboard → Plugins → Key Art Lab: backend URL and key.
 4. Each library → Manage library: under Image fetchers for Movies, Shows and Seasons, tick
-   "Backdrops Enhanced" and move it first. Seasons: keep Primary on with TheMovieDb ticked.
+   "Key Art Lab" and move it first. Seasons: keep Primary on with TheMovieDb ticked.
 
 ## Build and release
 

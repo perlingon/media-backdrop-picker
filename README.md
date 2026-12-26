@@ -1,6 +1,6 @@
-# Backdrops Enhanced
+# Key Art Lab
 
-![Backdrops Enhanced](jellyfin-plugin/thumbnail.png)
+![Key Art Lab](jellyfin-plugin/thumbnail.png)
 
 Automatically filters and picks textless backdrops, and generates smart masks and backgrounds for clients that show them.
 

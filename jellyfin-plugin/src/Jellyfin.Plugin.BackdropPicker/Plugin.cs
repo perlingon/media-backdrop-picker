@@ -7,7 +7,7 @@ using MediaBrowser.Model.Serialization;
 namespace Jellyfin.Plugin.BackdropPicker;
 
 /// <summary>
-/// Backdrops Enhanced, a thin plugin in front of the backdrop picker backend: Jellyfin asks the picker's backend for backdrops on every
+/// Key Art Lab, a thin plugin in front of the backdrop picker backend: Jellyfin asks the picker's backend for backdrops on every
 /// refresh, so a refresh recreates the picked images instead of replacing them. All image logic
 /// stays in the backend.
 /// </summary>
@@ -25,7 +25,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// The name people see. The assembly, the GUID, the routes (/BackdropPicker/...) and the task keys keep the
     /// first name, since saved settings, schedules and clients depend on them.
     /// </summary>
-    public const string DisplayName = "Backdrops Enhanced";
+    public const string DisplayName = "Key Art Lab";
 
     public override string Name => DisplayName;
 
