@@ -24,7 +24,8 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
   pictures may be cached forever. 503 with `not-configured`, `backend-error` or `backend-down` when the backend can't answer.
 - **Scheduled task** "Pick textless backdrops" (daily 03:00): starts `/api/run` and follows it.
 - **Scheduled task** "Generate masks and backgrounds" (daily 04:00): starts `/api/masks/run` and follows it. Makes
-  what is missing or was made with older rules. Stopping the task stops the backend too; the next run goes on from there.
+  what is missing or was made with older rules. If the backend is restarted meanwhile (an update), the task
+  asks it to go on with the rest. Stopping the task stops the backend too; the next run goes on from there.
 - **Dashboard page "Key Art Lab"** (admins only; the address and key are on the plugin's settings page): the picker's own UI (`../ui`) in the
   dashboard. The plugin passes the UI's requests (`/`, `/api/*`, `/img/*`, `/poster/*`) on to the
   backend with the key, so the browser never needs port 3030. An iframe can't send Jellyfin's auth

@@ -12,6 +12,7 @@ public class MaskTask : IScheduledTask
 {
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxSilence = TimeSpan.FromMinutes(5);
+    private const int MaxRestarts = 5;
     private readonly PickerClient _client;
     private readonly ILogger<MaskTask> _logger;
 
@@ -72,12 +73,21 @@ public class MaskTask : IScheduledTask
     private async Task FollowAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
         double? pass = null;
+        var lost = false;
+        var restarts = 0;
         var heard = DateTime.UtcNow;
         while (true)
         {
             JsonElement? answer = null;
             try
             {
+                if (lost)
+                {
+                    await _client.ApiAsync(HttpMethod.Post, "/api/masks/run", cancellationToken).ConfigureAwait(false);
+                    lost = false;
+                    pass = null;
+                }
+
                 answer = await _client.ApiAsync(HttpMethod.Get, "/api/masks", cancellationToken).ConfigureAwait(false);
                 heard = DateTime.UtcNow;
             }
@@ -97,10 +107,18 @@ public class MaskTask : IScheduledTask
                     throw new InvalidOperationException("The backend is older than the plugin; update it.");
                 }
 
-                // Another pass, or none: the backend was started again and has forgotten this one
+                // Another pass, or none: the backend was started again (an update, say) and has forgotten this one.
+                // What it had made is kept, so it is asked to go on with the rest
                 if (p.ValueKind != JsonValueKind.Object || (pass is { } was && p.GetProperty("at").GetDouble() != was))
                 {
-                    throw new InvalidOperationException("The backend was restarted; the rest is made at the next run.");
+                    if (++restarts > MaxRestarts)
+                    {
+                        throw new InvalidOperationException($"The backend has restarted {restarts} times; the rest is made at the next run.");
+                    }
+
+                    _logger.LogInformation("Masks: the backend was restarted; going on with what is left");
+                    lost = true;
+                    continue;
                 }
 
                 pass = p.GetProperty("at").GetDouble();
