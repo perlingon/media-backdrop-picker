@@ -9,6 +9,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<PickerClient>();
+        serviceCollection.AddHostedService<NewName>();
         serviceCollection.AddHostedService<UpdateListener>();
     }
 }

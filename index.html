@@ -3,168 +3,114 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Backdrop-väljare</title>
+<title>Key Art Lab</title>
 <style>
-  :root{--bg:#101014;--panel:#18181f;--line:#2a2a35;--text:#e8e8ee;--muted:#8d8d9c;--accent:#7aa2ff;--ok:#5fd38d;--warn:#e6b450;--bad:#ff6b6b}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-  header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
-  header h1{font-size:16px;margin:0 8px 0 0;font-weight:600}
-  button{background:#262633;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;font:inherit}
-  button:hover:not(:disabled){border-color:var(--accent)}
-  button.primary{background:var(--accent);color:#0b0b10;border-color:var(--accent);font-weight:600}
-  button:disabled{opacity:.45;cursor:default}
-  #jobinfo{color:var(--muted);font-size:13px}
-  main{display:grid;grid-template-columns:340px 1fr;height:calc(100vh - 57px)}
-  #side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-  #filters{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
-  input,select{background:#0c0c11;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-width:0}
-  #q{flex:1}
-  #list{overflow:auto;flex:1}
-  .row{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #1c1c24;cursor:pointer}
-  .row:hover{background:#1c1c26}.row.sel{background:#22263a}
-  .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .row .y{color:var(--muted);font-size:12px}
-  .dot{width:8px;height:8px;border-radius:50%;flex:none}
-  .s-done{background:var(--ok)}.s-pending{background:var(--muted)}.s-none{background:var(--warn)}.s-noid{background:var(--bad)}
-  .s-busy{background:var(--accent);animation:pulse 1s infinite alternate}
-  @keyframes pulse{from{opacity:.3}to{opacity:1}}
-  .pin{font-size:12px}
-  .chk{color:var(--ok);font-weight:700;font-size:13px}
-  button.done{border-color:var(--ok);color:var(--ok)}
-  #count{padding:6px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
-  #detail{overflow:auto;padding:20px;min-width:0}
-  .empty{color:var(--muted);text-align:center;padding:30px 10px}
-  .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
-  .head h2{margin:0;font-size:20px;margin-right:4px}
-  .tag{font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
-  .compare{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:10px}
-  .pane h3{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-  .frame{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#0c0c11;aspect-ratio:16/9}
-  .frame img{width:100%;height:100%;object-fit:cover;display:block}
-  .frame .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-  .frame .badges{position:absolute;left:8px;top:8px}
-  .overlay{position:absolute;inset:0;background:rgba(10,10,16,.72);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:12px}
-  .spin{width:26px;height:26px;border:3px solid #3a3a4a;border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite}
-  @keyframes sp{to{transform:rotate(360deg)}}
-  .thumbs{display:flex;gap:6px;margin-top:6px}
-  .thumbs img{width:88px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
-  .info{color:var(--muted);font-size:12px;margin-top:6px;min-height:18px}
-  .actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
-  .hint{color:var(--muted);font-size:13px;margin:16px 0 10px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
-  .card{position:relative;border-radius:10px;overflow:hidden;border:2px solid transparent;background:#0c0c11;cursor:pointer;aspect-ratio:16/9}
-  .card img{width:100%;height:100%;object-fit:cover;display:block}
-  .card:hover{border-color:#4a5a88}
-  .card.first{border-color:var(--ok)}
-  .card.pinned{border-color:var(--warn)}
-  .card.preview{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
-  .badges{position:absolute;left:6px;top:6px;display:flex;gap:4px;flex-wrap:wrap}
-  .b{font-size:11px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff}
-  .b.tl{background:rgba(40,120,70,.9)}.b.lang{background:rgba(150,60,60,.9)}.b.cur{background:rgba(40,110,60,.95)}.b.pin{background:rgba(160,110,20,.95)}
-  .meta{position:absolute;right:6px;bottom:6px}
-  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#262633;border:1px solid var(--line);padding:10px 16px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
-  #toast.show{opacity:1}
-  @media (max-width:1000px){ .compare{grid-template-columns:1fr} }
-  @media (max-width:800px){
-    main{grid-template-columns:1fr;height:auto}
-    #side{border-right:0;border-bottom:1px solid var(--line);max-height:45vh}
-    #detail{padding:16px}
-  }
-  .seasons{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
-  .seasons .shead{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-  .seasons .shead h3{margin:0;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;flex:1}
-  .srow{display:grid;grid-template-columns:52px 150px 1fr auto auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-  .srow .sframe{aspect-ratio:16/9;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:#0c0c11;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px}
-  .srow .sframe img{width:100%;height:100%;object-fit:cover}
-  .scands{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;padding:6px 0 4px}
-  .scands .card{cursor:pointer}
-  .scands .card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
-  .scands .shd{grid-column:1/-1;display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-  .scands .more{grid-column:1/-1;justify-self:start}
-  .seasons .shead button.danger{background:#b3261e;border-color:#b3261e;color:#fff}
-  .srow .sposter{width:52px;aspect-ratio:2/3;border-radius:4px;overflow:hidden;border:1px solid var(--line);background:#0c0c11;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11px}
-  .srow .sposter img{width:100%;height:100%;object-fit:cover}
-  .scands .card.ref{cursor:default;outline:1px dashed var(--muted)}
-  .scands .card.ref img{object-fit:contain;background:#000}
-  .scands.posters{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
-  .scands.posters .card img{aspect-ratio:2/3;object-fit:cover}
-  .scands.posters .card{position:relative}
-  .scands.posters .card .allbtn{position:absolute;top:6px;right:6px;font-size:11px;padding:3px 7px;opacity:0;transition:opacity .15s}
-  .scands.posters .card:hover .allbtn{opacity:1}
-  .scands .card{position:relative}
-  .scands .card.used{outline:2px solid #e6a23c}
-  .scands .b.used{background:#e6a23c;color:#111}
-  .scands .card .ask{position:absolute;inset:0;background:rgba(0,0,0,.86);display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:8px;text-align:center;font-size:12px;z-index:2}
-  .scands .card .ask button{font-size:12px;padding:4px 10px}
-  .srow .sposter{cursor:zoom-in}
-  .srow .sposter.open{outline:2px solid var(--accent)}
-  .pzoom{position:fixed;z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;box-shadow:0 18px 50px rgba(0,0,0,.6);cursor:zoom-out}
-  .pzoom img{display:block;height:min(72vh,640px);width:auto;aspect-ratio:2/3;object-fit:contain;border-radius:6px;background:var(--bg)}
-  .pzoom .pzcap{margin-top:8px;font-size:12px;color:var(--muted);text-align:center}
-  details.more-bd{margin-top:10px}
-  details.more-bd>summary{cursor:pointer;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:6px 0;list-style:none}
-  details.more-bd>summary::before{content:'▸ ';}
-  details.more-bd[open]>summary::before{content:'▾ ';}
-  details.more-bd>.grid{margin-top:8px}
-  .scands.posters{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
-  .scands.posters .card{aspect-ratio:2/3}
-  .scands.posters .card img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover}
-  .srow .sframe{cursor:zoom-in}
-  .srow .sframe.open{outline:2px solid var(--accent)}
-  .pzoom.wide img{height:auto;width:min(78vw,960px);aspect-ratio:16/9;object-fit:contain}
-  .scands:not(.posters){grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
-  .scands .b.wide{background:var(--accent);color:#fff}
-  .b.seasonal{background:#6b4fa3;color:#fff}
-  .b.episode{background:#4b4f5c;color:#fff}
-  .b.keyart{background:#c9a227;color:#111}
-  details.text-bd{margin-top:14px;padding-left:10px;border-left:2px solid #333}
-  .hint.pending{color:var(--warn)}
-  .dots span{opacity:0;animation:dot1 1.4s step-end infinite}
-  .dots span:nth-child(2){animation-name:dot2}
-  .dots span:nth-child(3){animation-name:dot3}
-  @keyframes dot1{0%{opacity:0}25%{opacity:1}}
-  @keyframes dot2{0%{opacity:0}50%{opacity:1}}
-  @keyframes dot3{0%{opacity:0}75%{opacity:1}}
-  .steps{margin:4px 0 10px;font-size:13px;color:var(--warn)}
-  .steps .step{padding:1px 0}
-  .steps .done,.steps .sub{color:var(--muted)}
-  .steps .sub{font-size:12px;margin-top:2px}
-  .sgap{height:32px}
-  .b.src{background:#2d5f8a;color:#fff}
-  .pane{min-width:0}
-  .thumbs{flex-wrap:wrap;overflow:hidden}
-  .thumbs .more-th{display:flex;align-items:center;justify-content:center;width:88px;aspect-ratio:16/9;border-radius:6px;border:1px solid var(--line);color:var(--muted);font-size:13px}
+  /* Samma komponenter som demosidan i media-image-matcher (backdrop_mask/demo.html), och färgerna i Jellyfins mörka tema:
+     dess gråa, och dess blåa för det som är valt, aktivt eller i fokus */
+  :root { --chosen: #00a4dc33; --chosen-line: #00729a; --left: 320px; --side: 32px; color-scheme: dark; accent-color: #00a4dc; --bg: #101010; --panel: #202020; --field: #343434; --line: #3b3b3b; --text: #fff; --muted: #bcbcbc; --accent: #00a4dc;
+    --ok: #63c08a; --warn: #dfae4f; --bad: #ff8a7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: var(--left) minmax(0, 1fr); background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  button, input { color: inherit; border: 1px solid var(--line); border-radius: 6px; font: inherit; min-width: 0; }
+  button { background: none; padding: 5px 10px; cursor: pointer; } button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  button[aria-pressed=false], button[aria-selected=false] { color: var(--muted); }
+  button[aria-pressed=true] { background: var(--chosen); border-color: var(--chosen-line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #000000de; } button.primary:hover:not(:disabled) { background: #00729a; border-color: #00729a; color: #fff; }
+  button.done { color: var(--ok); } button.danger { background: #c62828; border-color: #d15353; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* Vänsterpanelen: flikar, sök, filter, lista och körningen längst ned */
+  aside { height: 100vh; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; }
+  [role=tablist] { flex: none; display: flex; align-items: end; gap: 2px; height: 34px; padding: 0 8px; background: #101010; box-shadow: inset 0 -1px var(--line); }
+  [role=tab] { height: 28px; padding: 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; font-size: 12px; } [role=tab]:hover { color: inherit; }
+  [role=tab][aria-selected=true] { background: var(--panel); border-color: var(--line); box-shadow: inset 0 2px var(--accent); } [role=tab]:focus-visible { outline-offset: -3px; }
+  #filters { flex: none; padding: 16px 16px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  #q { width: 100%; background: var(--field); padding: 6px 10px; } #q::placeholder { color: var(--muted); }
+  #f { display: flex; flex-wrap: wrap; gap: 6px; } #f button { padding: 2px 8px; font-size: 12px; }
+  #list { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; }
+  .row { display: flex; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; border: 0; text-align: left; } .row:hover { background: #ffffff08; } .row:focus-visible { outline-offset: -2px; }
+  .row.sel { background: var(--chosen); }
+  .row .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .row .y { color: var(--muted); font-size: 12px; }
+  .row .icon { color: var(--muted); } .row .chk { color: var(--ok); }
+  .icon, .icon svg { display: block; flex: none; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .s-done { background: var(--ok); } .s-pending { background: #616161; } .s-none { background: var(--warn); } .s-noid { background: var(--bad); }
+  .s-busy { background: var(--accent); animation: pulse 1s infinite alternate; } @keyframes pulse { from { opacity: .3; } to { opacity: 1; } }
+  #count { flex: none; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; } #legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; } #legend span { display: inline-flex; gap: 5px; align-items: center; }
+  #runs { flex: none; padding: 10px 16px 12px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px; } #runs button { padding: 3px 8px; font-size: 12px; }
+  #jobinfo { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; } #jobinfo:empty { display: none; }
+  #fold { position: fixed; top: 3px; left: calc(var(--left) - 39px); z-index: 4; padding: 4px 6px; border-color: transparent; color: var(--muted); } #fold:hover { color: inherit; }
+  body.folded { grid-template-columns: minmax(0, 1fr); } body.folded aside { display: none; } .folded #fold { top: 14px; left: 14px; background: var(--panel); border-color: var(--line); } .folded #detail { padding-left: 64px; }
+
+  /* Titeln */
+  #detail { height: 100vh; overflow: auto; padding: 18px var(--side) 40px; min-width: 0; }
+  .empty { color: var(--muted); text-align: center; padding: 30px 10px; } #detail > .empty:only-child { padding-top: 40vh; }
+  .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; } .head h2 { margin: 0 4px 0 0; font-size: 18px; font-weight: 600; } .head .tag { margin-right: auto; }
+  .head button, .actions button, .seasons button { padding: 3px 10px; font-size: 12px; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  h3, .shd, details.more-bd > summary { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; } .pane { min-width: 0; }
+  .frame { position: relative; border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 16 / 9; } .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .frame .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line); border-radius: 6px; background: var(--bg); }
+  .overlay { position: absolute; inset: 0; background: #101010d0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 12px; }
+  .spin { width: 24px; height: 24px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp 1s linear infinite; } @keyframes sp { to { transform: rotate(360deg); } }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .thumbs > * { width: 88px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; }
+  .thumbs .more-th { display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .info { color: var(--muted); font-size: 12px; margin-top: 6px; min-height: 18px; } .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 14px; }
+
+  /* Bilderna: en vald bild har en blå ram en bit utanför, som på demosidan */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
+  .card { position: relative; border-radius: 4px; background: #000; cursor: pointer; aspect-ratio: 16 / 9; outline: 2px solid transparent; outline-offset: 3px; } .card img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 4px; }
+  .card:hover { outline-color: #616161; } .card.first { outline-color: var(--ok); } .card.pinned, .card.used { outline-color: var(--warn); } .card.preview { outline-color: var(--accent); }
+  .badges { position: absolute; left: 6px; top: 6px; right: 6px; display: flex; gap: 4px; flex-wrap: wrap; } .meta { position: absolute; right: 6px; bottom: 6px; left: 6px; display: flex; justify-content: end; }
+  .b { font-size: 11px; line-height: 1.4; padding: 1px 6px; border-radius: 4px; background: #101010d9; color: var(--text); } .b.src, .b.episode { color: #c8c8c8; }
+  .b.tl, .b.cur { color: #8fdcae; } .b.lang { color: #ffb0a4; } .b.pin, .b.used, .b.keyart { color: #ecc977; } .b.seasonal { color: #cbb2f5; } .b.wide { color: #a8d5ff; }
+  details.more-bd { margin-top: 20px; border-top: 1px solid var(--line); } details.more-bd > summary { cursor: pointer; padding: 10px 0; margin: 0; } details.more-bd > .grid { margin: 6px 0 12px; }
+  details.text-bd { padding-left: 16px; border-top: 0; border-left: 1px solid var(--line); }
+  .steps { margin: 0 0 14px; font-size: 12px; } .steps .done, .steps .sub { color: var(--muted); }
+  .dots span { opacity: 0; animation: dot1 1.4s step-end infinite; } .dots span:nth-child(2) { animation-name: dot2; } .dots span:nth-child(3) { animation-name: dot3; }
+  @keyframes dot1 { 0% { opacity: 0; } 25% { opacity: 1; } } @keyframes dot2 { 0% { opacity: 0; } 50% { opacity: 1; } } @keyframes dot3 { 0% { opacity: 0; } 75% { opacity: 1; } }
+
+  /* Säsongerna */
+  .seasons { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 14px; } .shead { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; } .shead h3 { margin: 0; flex: 1; }
+  .srow { display: grid; grid-template-columns: 52px 150px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); } .sgap { height: 32px; }
+  .sframe, .sposter { border-radius: 4px; overflow: hidden; background: #000; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 11px; cursor: zoom-in; } .sframe { aspect-ratio: 16 / 9; } .sposter { width: 52px; aspect-ratio: 2 / 3; }
+  .srow img { width: 100%; height: 100%; object-fit: cover; } .srow .open { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .scands { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; padding: 8px 4px 10px; } .scands.posters { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .scands.posters .card { aspect-ratio: 2 / 3; }
+  .scands > .empty, .scands .shd { grid-column: 1 / -1; } .scands .shd { display: flex; gap: 8px; align-items: center; margin: 8px 0 -6px; } .scands .more { grid-column: 1 / -1; justify-self: start; }
+  .card.ref { cursor: default; outline: 1px dashed var(--muted); } .card.ref img { object-fit: contain; }
+  .allbtn { position: absolute; top: 6px; right: 6px; background: #101010e6; opacity: 0; transition: opacity .15s; } .card:hover .allbtn, .allbtn:focus-visible { opacity: 1; }
+  .card .ask { position: absolute; inset: 0; z-index: 2; border-radius: 4px; background: #101010ee; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; padding: 8px; text-align: center; font-size: 12px; }
+  .pzoom { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; box-shadow: 0 14px 36px #000c; cursor: zoom-out; } .pzoom img { display: block; height: min(72vh, 640px); width: auto; aspect-ratio: 2 / 3; object-fit: contain; border-radius: 4px; }
+  .pzoom.wide img { height: auto; width: min(78vw, 960px); aspect-ratio: 16 / 9; } .pzcap { margin-top: 8px; font-size: 12px; color: var(--muted); text-align: center; }
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #000c; border: 1px solid var(--line); padding: 8px 14px; border-radius: 6px; max-width: 90vw; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; } #toast.show { opacity: 1; }
+
+  @media (max-width: 1100px) { :root { --left: 280px; --side: 20px; } .compare { gap: 16px; } }
+  /* I ett smalt fönster ligger panelen ovanpå, som på demosidan */
+  @media (max-width: 800px) { body { grid-template-columns: minmax(0, 1fr); } aside { position: fixed; inset: 0 auto 0 0; z-index: 3; width: var(--left); } .compare { grid-template-columns: 1fr; } .srow { grid-template-columns: 52px 110px minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .dots span { opacity: 1; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Backdrop-väljare</h1>
-  <button id="run" class="primary">Kör för nya titlar</button>
-  <button id="reload">Uppdatera listan</button>
-  <span id="jobinfo"></span>
-</header>
-<main>
-  <section id="side">
-    <div id="filters">
-      <input id="q" placeholder="Sök titel…">
-      <select id="f">
-        <option value="all">Alla</option>
-        <option value="Movie">Filmer</option>
-        <option value="Series">Serier</option>
-        <option value="todo">Ej granskade</option>
-        <option value="reviewed">Granskade</option>
-        <option value="override">Med override</option>
-        <option value="pending">Ej körda</option>
-        <option value="none">Ingen textlös</option>
-      </select>
+<button id="fold" aria-controls="side"></button>
+<aside id="side" aria-label="Titlar">
+  <div role="tablist" id="kinds" aria-label="Sort">
+    <button role="tab" data-kind="" aria-controls="list">Alla</button><button role="tab" data-kind="Movie" aria-controls="list">Filmer</button><button role="tab" data-kind="Series" aria-controls="list">Serier</button>
+  </div>
+  <div id="filters">
+    <input id="q" type="search" placeholder="Sök titel…" aria-label="Sök titel">
+    <div id="f" role="group" aria-label="Visa bara">
+      <button data-f="todo">Ej granskade</button><button data-f="reviewed">Granskade</button><button data-f="override">Med override</button><button data-f="pending">Ej körda</button><button data-f="none">Ingen textlös</button>
     </div>
-    <div id="list"></div>
-    <div id="count"></div>
-  </section>
-  <section id="detail"><div class="empty">Välj en film eller serie i listan.</div></section>
-</main>
-<div id="toast"></div>
+  </div>
+  <div id="list" role="tabpanel"></div>
+  <div id="count"></div>
+  <div id="runs"><button id="run">Kör för nya titlar</button><button id="reload">Uppdatera listan</button><span id="jobinfo" role="status"></span></div>
+</aside>
+<main id="detail"><div class="empty">Välj en film eller serie i listan.</div></main>
+<div id="toast" role="status"></div>
 <script>
 var textBdOpen=null;
 const $ = s => document.querySelector(s);
@@ -173,35 +119,43 @@ let items = [], selected = null, detail = null, preview = null, shownIds = [];
 const IMG = 'https://image.tmdb.org/t/p/';
 const statusText = {done:'klar', pending:'ej körd', none:'ingen textlös', noid:'saknar TMDB-id'};
 
+let kind = localStorage.getItem('pickerKind')||'', only = '';       // fliken och filtret i vänsterpanelen
+const icon = (paths,size=18) => { const s=el('span','icon'); s.innerHTML=`<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`; return s; };
+const PIN='<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5"/>', CHECK='<path d="M5 12.5l4.5 4.5L19 7.5"/>';
+
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2800); }
 async function api(url, opts={}){ const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts}); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j; }
 
 // ---------- Lista ----------
 async function loadItems(refresh){ items = await api('api/items'+(refresh?'?refresh':'')); renderList(); }
 function renderList(){
-  const q=$('#q').value.trim().toLowerCase(), f=$('#f').value;
-  const list=$('#list'); list.innerHTML='';
+  const q=$('#q').value.trim().toLowerCase();
+  document.querySelectorAll('#kinds button').forEach(b=>{ const on=b.dataset.kind===kind; b.setAttribute('aria-selected',on); b.tabIndex=on?0:-1; });
+  document.querySelectorAll('#f button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===only));
+  const list=$('#list'), top=list.scrollTop; list.innerHTML='';
   const shown = items.filter(it=>{
     if(q && !it.name.toLowerCase().includes(q)) return false;
-    if(f==='Movie'||f==='Series') return it.type===f;
-    if(f==='override') return it.override;
-    if(f==='todo') return !it.reviewed;
-    if(f==='reviewed') return it.reviewed;
-    if(f==='pending'||f==='none') return it.status===f;
+    if(kind && it.type!==kind) return false;
+    if(only==='override') return it.override;
+    if(only==='todo') return !it.reviewed;
+    if(only==='reviewed') return it.reviewed;
+    if(only) return it.status===only;
     return true;
   });
   shownIds = shown.map(i=>i.id);
   for(const it of shown){
-    const row=el('div','row'+(selected===it.id?' sel':''));
+    const row=el('button','row'+(selected===it.id?' sel':'')); if(selected===it.id) row.setAttribute('aria-current','true');
     const dot=el('span','dot s-'+(it.busy?'busy':it.status)); dot.title=it.busy?'uppdateras…':statusText[it.status];
     row.append(dot, el('span','t',it.name));
-    if(it.override){ const p=el('span','pin','📌'); p.title='Har override'; row.append(p); }
-    if(it.reviewed){ const c=el('span','chk','✓'); c.title='Markerad som klar'; row.append(c); }
-    row.append(el('span','y',[it.type==='Series'?'Serie':null,it.year].filter(Boolean).join(' · ')));
-    row.onclick=()=>select(it.id);
+    if(it.override){ const p=icon(PIN,14); p.title='Har override'; row.append(p); }
+    if(it.reviewed){ const c=icon(CHECK,14); c.classList.add('chk'); c.title='Markerad som klar'; row.append(c); }
+    row.append(el('span','y',[!kind&&it.type==='Series'?'Serie':null,it.year].filter(Boolean).join(' · ')));
+    row.onclick=()=>{ if(matchMedia('(max-width: 800px)').matches) fold(true,false); select(it.id); };
     list.append(row);
   }
-  $('#count').innerHTML = `${shown.length} av ${items.length} · ${items.filter(i=>i.reviewed).length} granskade · <span style="color:var(--ok)">●</span> klar <span style="color:var(--muted)">●</span> ej körd <span style="color:var(--warn)">●</span> ingen textlös <span style="color:var(--bad)">●</span> saknar TMDB-id`;
+  if(!shown.length) list.append(el('div','empty',items.length?'Inga titlar passar.':'Hämtar titlar…'));
+  list.scrollTop=top;
+  $('#count').innerHTML = `${shown.length} av ${items.length} · ${items.filter(i=>i.reviewed).length} granskade<div id="legend">${Object.entries(statusText).map(([k,t])=>`<span><i class="dot s-${k}"></i>${t}</span>`).join('')}</div>`;
 }
 
 // ---------- Detalj ----------
@@ -260,7 +214,7 @@ function renderDetail(){
     img.onerror=()=>{ lf.innerHTML=''; lf.append(el('div','empty','Kunde inte visa bilden')); };
     lf.append(img);
     const cur=it.backdrops.find(b=>b.path===it.current[0]);
-    if(cur){ const bd=el('div','badges'); bd.append(langBadge(cur)); if(it.override===cur.path) bd.append(el('span','b pin','📌 override')); lf.append(bd); }
+    if(cur){ const bd=el('div','badges'); bd.append(langBadge(cur)); if(it.override===cur.path) bd.append(el('span','b pin','override')); lf.append(bd); }
   } else lf.append(el('div','empty','Ingen backdrop i Jellyfin'));
   if(it.busy){ const o=el('div','overlay'); o.append(el('div','spin'), el('div',null,'Uppdaterar i Jellyfin…'), el('div','info','Du kan välja andra titlar under tiden.')); lf.append(o); }
   left.append(lf);
@@ -316,7 +270,7 @@ function renderDetail(){
     if(b.keyart) badges.append(el('span','b keyart','Nyckelbild'));
     if(b.episode) badges.append(el('span','b episode',b.episode));
     if(b.seasons) badges.append(el('span','b seasonal',(b.seasons.length>2?'Säsong '+b.seasons.length+' st':b.seasons.join(', '))));
-    if(it.override===b.path) badges.append(el('span','b pin','📌 override'));
+    if(it.override===b.path) badges.append(el('span','b pin','override'));
     else if(it.current.includes(b.path)) badges.append(el('span','b cur', it.current[0]===b.path?'nu #1':'i Jellyfin'));
     const meta=el('div','meta'); const ownV=(b.groupVotes??b.votes)-(b.textVotes||0); meta.append(el('span','b',`${ownV} röster${b.dups?' totalt':''}${b.textVotes?' + '+b.textVotes+' från textversion':''} · ${b.w?b.w+'px':'storlek okänd'}${b.dups?' · +'+b.dups+' lika':''}`));
     c.append(img,badges,meta);
@@ -402,7 +356,7 @@ function posterZoom(src,se){
 }
 document.addEventListener('click',()=>closePosterZoom());
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePosterZoom(); });
-addEventListener('scroll',()=>closePosterZoom(),{passive:true});
+addEventListener('scroll',()=>closePosterZoom(),{passive:true,capture:true});
 function seasonSection(it){
   const sec=el('div','seasons');
   const head=el('div','shead'); head.append(el('h3',null,'Säsonger'));
@@ -556,7 +510,20 @@ async function pollJob(){
 }
 $('#run').onclick=async()=>{ await api('api/run',{method:'POST'}); pollJob._loaded=false; toast('Startar körning…'); setTimeout(pollJob,500); };
 $('#reload').onclick=()=>loadItems(true).then(()=>toast('Listan uppdaterad'));
-$('#q').oninput=renderList; $('#f').onchange=renderList;
+$('#q').oninput=renderList;
+$('#f').onclick=e=>{ const f=e.target.dataset.f; if(!f) return; only=only===f?'':f; renderList(); };
+const setKind=k=>{ kind=k; localStorage.setItem('pickerKind',k); renderList(); $('#list').scrollTop=0; };
+$('#kinds').onclick=e=>{ if(e.target.dataset.kind!=null) setKind(e.target.dataset.kind); };
+$('#kinds').onkeydown=e=>{ const step={ArrowRight:1,ArrowLeft:-1}[e.key]; if(!step) return;
+  const all=[...e.currentTarget.children], next=all[(all.indexOf(e.target)+step+all.length)%all.length]; setKind(next.dataset.kind); next.focus(); };
+function fold(on,keep=true){
+  document.body.classList.toggle('folded',on); if(keep) localStorage.setItem('pickerFolded',on?'1':'');
+  const b=$('#fold'); b.replaceChildren(icon(on?'<path d="M9 5l7 7-7 7"/>':'<path d="M15 5l-7 7 7 7"/>'));
+  b.title=b.ariaLabel=on?'Visa panelen (P)':'Fäll ihop panelen (P)'; b.setAttribute('aria-expanded',!on);
+}
+$('#fold').onclick=()=>fold(!document.body.classList.contains('folded'));
+addEventListener('keydown',e=>{ if(e.key==='p'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) $('#fold').click(); });
+fold(!!localStorage.getItem('pickerFolded'));
 loadItems().catch(e=>{$('#list').textContent='Kunde inte hämta listan: '+e.message}); pollJob();
 </script>
 </body>

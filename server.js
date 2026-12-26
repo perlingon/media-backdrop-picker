@@ -301,7 +301,6 @@ async function runBatch() {
   } catch (e) { job.log.push('Fel: ' + e.message); }
   job.running = false; job.finished = Date.now();
   console.log(`Batch klar: ${job.done}/${job.total}`);
-  masks?.sweep();
 }
 
 // ---------- Återställ val för titlar markerade som klara ----------
@@ -902,10 +901,17 @@ function titleBackdrops(it, count) {
   };
 }
 // Säsongsposter som reserv: tomt om TMDB har en säsongsposter (då vinner TMDB), annars TVDB:s säsongsposter, annars seriens poster
-const seasonPosterCache = new Map();
+const seasonPosterCache = new Map(), seasonPosterAsked = new Set();
 async function seasonPosterFallback(id) {
   const hit = seasonPosterCache.get(id);
   if (hit && Date.now() - hit.at < 12 * 3600e3) return hit.r;
+  // remoteImages nedan får Jellyfin att fråga alla sina bildkällor, även den här pluginen: samma fråga kommer då
+  // tillbaka hit innan den första fått svar, och skulle annars gå runt tills den avbryts
+  if (seasonPosterAsked.has(id)) return { source: 'none', images: [] };
+  seasonPosterAsked.add(id);
+  try { return await findSeasonPoster(id); } finally { seasonPosterAsked.delete(id); }
+}
+async function findSeasonPoster(id) {
   const info = await seasonInfo(id);
   let r = { source: 'none', images: [] };
   let tmdbHas = false;
@@ -995,26 +1001,40 @@ async function fillSeasonsJob(seriesId) {
   busy.add(key);
   try { return await fillSeasons(seriesId); } finally { busy.delete(key); }
 }
+// Ny titel: masker till dess backdrops, och till säsongernas om det är en serie. Det som redan är klart görs inte om.
+async function maskAll(it) {
+  if (!masks) return;
+  masks.changed(it.id);
+  if (it.type !== 'Series') return;
+  try { for (const s of await seasonsOf(it.id)) if (s.backdrops) masks.changed(s.id); }
+  catch (e) { console.error(it.name, 'säsongernas masker', e.message); }
+}
 async function newItem(id) {
   const x = await media.getItem(id);
   if (!x) return { status: 'unknown-item' };
   itemsAt = 0;                                        // listan i UI:t ska se den nya titeln
   if (x.kind === 'season') {
-    if (!x.seriesId || process.env.SEASONS === '0') return { status: 'skipped' };
-    const started = startJob({ id: 'season-new:' + x.seriesId, name: x.name }, () => fillSeasonsJob(x.seriesId).then(r => ({ status: 'ok', ...r })));
+    if (!x.seriesId || process.env.SEASONS === '0') { masks?.changed(x.id); return { status: 'skipped' }; }
+    const started = startJob({ id: 'season-new:' + x.seriesId, name: x.name }, async () => {
+      try { return { status: 'ok', ...await fillSeasonsJob(x.seriesId) }; } finally { masks?.changed(x.id); }
+    });
+    if (!started) masks?.changed(x.id);
     return { status: started ? 'started' : 'busy', kind: 'season' };
   }
   if (x.kind !== 'movie' && x.kind !== 'series') return { status: 'unsupported' };
   const it = { id: x.id, name: x.name, year: x.year, type: x.type, tmdb: x.providerIds.tmdb || null };
-  if (!it.tmdb) return { status: 'noid', kind: x.kind };
-  if (!needsWork(it, load(STATE), load(OVRF))) return { status: 'has-choice', kind: x.kind };
+  // Masken görs också när väljaren inget väljer: då är det Jellyfins egen backdrop som visas
+  if (!it.tmdb) { masks?.changed(it.id); return { status: 'noid', kind: x.kind }; }
+  if (!needsWork(it, load(STATE), load(OVRF))) { await maskAll(it); return { status: 'has-choice', kind: x.kind }; }
   const started = startJob(it, async () => {
-    const r = await fullApply(it);
-    console.log(`Ny titel: ${it.name} → ${r.status}`);
-    if (it.type === 'Series' && process.env.SEASONS !== '0') {
-      try { r.seasons = await fillSeasonsJob(it.id); } catch (e) { console.error(it.name, 'säsonger', e.message); }
-    }
-    return r;
+    try {
+      const r = await fullApply(it);
+      console.log(`Ny titel: ${it.name} → ${r.status}`);
+      if (it.type === 'Series' && process.env.SEASONS !== '0') {
+        try { r.seasons = await fillSeasonsJob(it.id); } catch (e) { console.error(it.name, 'säsonger', e.message); }
+      }
+      return r;
+    } finally { await maskAll(it); }
   });
   return { status: started ? 'started' : 'busy', kind: x.kind };
 }
@@ -1101,6 +1121,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/warm' && req.method === 'POST') { runWarm(); return send(res, 202, { started: true }); }
     if (p === '/api/run' && req.method === 'POST') { runBatch(); return send(res, 202, { started: true }); }
     if (p === '/api/masks/run' && req.method === 'POST') { masks?.sweep(); return send(res, 202, { started: !!masks }); }
+    if (p === '/api/masks/stop' && req.method === 'POST') { masks?.stop(); return send(res, 202, { stopped: !!masks }); }
     if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
     if (p === '/api/samples' && req.method === 'GET')
       return send(res, 200, await require('./samples').samples(media, (u.searchParams.get('groups') || '').split(','), parseInt(u.searchParams.get('count') || '0')));

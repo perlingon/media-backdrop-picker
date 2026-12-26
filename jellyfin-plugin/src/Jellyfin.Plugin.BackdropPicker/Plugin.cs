@@ -7,7 +7,7 @@ using MediaBrowser.Model.Serialization;
 namespace Jellyfin.Plugin.BackdropPicker;
 
 /// <summary>
-/// Thin plugin for the backdrop picker: Jellyfin asks the picker's backend for backdrops on every
+/// Key Art Lab, a thin plugin in front of the backdrop picker backend: Jellyfin asks the picker's backend for backdrops on every
 /// refresh, so a refresh recreates the picked images instead of replacing them. All image logic
 /// stays in the backend.
 /// </summary>
@@ -21,13 +21,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public static Plugin? Instance { get; private set; }
 
-    public override string Name => "Backdrop Picker";
+    /// <summary>
+    /// The name people see. The assembly, the GUID, the routes (/BackdropPicker/...) and the task keys keep the
+    /// first name, since saved settings, schedules and clients depend on them.
+    /// </summary>
+    public const string DisplayName = "Key Art Lab";
+
+    public override string Name => DisplayName;
 
     public override Guid Id => Guid.Parse("b7e3d2a4-5c61-4f0e-9a8b-3d2c1e0f4a57");
 
     public override string Description =>
-        "Fetches backdrops for films, shows and seasons from a backdrop picker backend, so that a "
-        + "metadata refresh keeps the picked images.";
+        "Automatically filters and picks textless backdrops for films, shows and seasons, and generates smart "
+        + "masks and backgrounds for clients that show them.";
 
     public IEnumerable<PluginPageInfo> GetPages()
     {
@@ -41,7 +47,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         yield return new PluginPageInfo
         {
             Name = "BackdropPickerUi",
-            DisplayName = "Backdrop Picker",
+            DisplayName = DisplayName,
             EmbeddedResourcePath = GetType().Namespace + ".Configuration.pickerPage.html",
             EnableInMainMenu = true,
             MenuSection = "server",

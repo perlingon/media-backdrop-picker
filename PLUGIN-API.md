@@ -49,6 +49,9 @@ Pluginen anropar detta när en film, serie eller säsong lagts till i Jellyfin o
 Film/serie: samma val som nattkörningen (`fullApply`), men bara om titeln behöver det, och skrivs direkt till
 Jellyfin. Nya serier får även säsongerna fyllda. Säsong: seriens säsonger som saknar backdrop fylls.
 
+Därefter köas masker för titelns backdrops (och säsongernas), även när väljaren inget valde och Jellyfins egen bild
+ligger kvar.
+
 `status`: `started`, `busy` (jobb pågår redan), `noid` (inget TMDB-id än, pluginen försöker igen vid nästa
 uppdatering), `has-choice` (val finns redan eller markerad klar), `skipped`, `unsupported`, `unknown-item`.
 
@@ -86,8 +89,11 @@ mediaservern ändras aldrig.
 `/plugin/masks` svarar `{ rules, ready, mirrored }` med taggar, så att klienten i förväg vet vilka bilder som är speglade.
 En titel med egen thumb speglas inte, eftersom korten visar thumben.
 
-Köas när en klient frågar, när backdrop-picker skrivit nya bilder, och efter nattkörningen (allt som saknas eller har en
-äldre version av reglerna). `POST /api/masks/run` går igenom allt direkt, `GET /api/masks` visar läget. Sparas i
+Köas när en klient frågar, när backdrop-picker skrivit nya bilder, när en ny titel lagts till, och av den schemalagda
+uppgiften "Generate masks and backgrounds" i Jellyfin (allt som saknas eller har en äldre version av reglerna).
+Nattkörningen (`/api/run`) går inte längre igenom hela biblioteket efter masker, det gör uppgiften.
+`POST /api/masks/run` startar en genomgång, `POST /api/masks/stop` lämnar resten till nästa gång och `GET /api/masks`
+visar läget, med genomgången i `pass`: `{ at, running, total, done, failed, stopped, error }`. Sparas i
 `DATA_DIR/masks/` och städas när bilden inte längre används.
 
 ## Slumpade bilder (`/api/samples`)

@@ -20,13 +20,13 @@ public class NightlyRunTask : IScheduledTask
         _logger = logger;
     }
 
-    public string Name => "Backdrop picker: nightly run";
+    public string Name => "Pick textless backdrops";
 
     public string Key => "BackdropPickerNightlyRun";
 
-    public string Description => "Picks backdrops for new titles and fills seasons that lack one, in the backdrop picker backend.";
+    public string Description => "Filters and picks textless backdrops for titles without a choice, and fills seasons that lack one.";
 
-    public string Category => "Backdrop Picker";
+    public string Category => Plugin.DisplayName;
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {

@@ -47,7 +47,8 @@ jobs:
           python3 jellyfin-plugin/manifest.py \
             --zip "jellyfin-plugin/dist/BackdropPicker_$version.zip" \
             --url "https://github.com/${{ github.repository }}/releases/download/$tag/BackdropPicker_$version.zip" \
+            --image "https://raw.githubusercontent.com/${{ github.repository }}/main/jellyfin-plugin/thumbnail.png" \
             --old jellyfin-plugin/dist/old/manifest.json \
             --out jellyfin-plugin/dist/manifest.json
-          gh release create "$tag" --title "Backdrop Picker $version" --notes-file jellyfin-plugin/dist/changelog.txt --latest \
+          gh release create "$tag" --title "Key Art Lab $version" --notes-file jellyfin-plugin/dist/changelog.txt --latest \
             "jellyfin-plugin/dist/BackdropPicker_$version.zip" jellyfin-plugin/dist/manifest.json

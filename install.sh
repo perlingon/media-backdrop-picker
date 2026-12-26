@@ -15,7 +15,7 @@
 # installeras bara när repots jellyfin-plugin/VERSION är nyare än den som finns i Jellyfin. Den hämtas
 # då som release-zip från GitHub (samma zip som plugin-repot i Jellyfin pekar på) och Jellyfin startas
 # om (Jellyfin stoppas medan mapparna byts och startas sedan igen, också om ett steg misslyckas).
-# Halvt borttagna Backdrop Picker-mappar från en tidigare körning städas bort. Har Jellyfin redan samma eller en nyare version (t.ex. uppdaterad från plugin-repot) händer inget.
+# Halvt borttagna pluginmappar från en tidigare körning städas bort. Har Jellyfin redan samma eller en nyare version (t.ex. uppdaterad från plugin-repot) händer inget.
 #
 # Allt går att styra med miljövariabler (standard inom parentes):
 #   BASE (/mnt/user/appdata/backdrop-picker)  SERVICE ($BASE/service)  WORK ($BASE/work)
@@ -138,8 +138,8 @@ else
     HAVE=""; LEFT=0
     for d in "$PLUGINS"/*/; do
         if [ ! -f "${d}meta.json" ]; then
-            # a half-removed Backdrop Picker folder (no meta.json left) from an earlier failed run
-            case "$(basename "$d")" in BackdropPicker_*|"Backdrop Picker_"*) LEFT=1 ;; esac
+            # a half-removed folder of the plugin (no meta.json left) from an earlier failed run
+            case "$(basename "$d")" in BackdropPicker_*|"Backdrop Picker_"*|"Key Art Lab_"*) LEFT=1 ;; esac
             continue
         fi
         grep -q "$GUID" "${d}meta.json" || continue
@@ -149,12 +149,12 @@ else
     INSTALL=1
     if [ -n "$HAVE" ] && ! newer "$WANT" "$HAVE"; then INSTALL=0; fi
     if [ $INSTALL = 0 ] && [ $LEFT = 0 ]; then
-        say "plugin: Backdrop Picker $HAVE finns redan i Jellyfin (repot har $WANT), inget att göra"
+        say "plugin: Key Art Lab $HAVE finns redan i Jellyfin (repot har $WANT), inget att göra"
     else
         OK=1
         TMP=$(mktemp -d)
         if [ $INSTALL = 1 ]; then
-            say "plugin: installerar Backdrop Picker $WANT${HAVE:+ (ersätter $HAVE)} i $PLUGINS"
+            say "plugin: installerar Key Art Lab $WANT${HAVE:+ (ersätter $HAVE)} i $PLUGINS"
             URL="https://github.com/$REPO/releases/download/plugin-v$WANT/BackdropPicker_$WANT.zip"
             if [ $DRY = 1 ]; then
                 echo "  (torrkörning) hämtar $URL" >&2
@@ -163,7 +163,7 @@ else
                 say "plugin: release plugin-v$WANT finns inte (än). Actions släpper den efter merge; kör install.sh igen om en stund"
             fi
         else
-            say "plugin: städar halvt borttagna Backdrop Picker-mappar"
+            say "plugin: städar halvt borttagna pluginmappar"
         fi
         if [ $OK = 1 ]; then
             DEST="$PLUGINS/BackdropPicker_$WANT"
@@ -178,10 +178,10 @@ else
                 for d in "$PLUGINS"/*/; do
                     n=$(basename "$d")
                     if [ -f "${d}meta.json" ]; then
-                        # with meta.json: every Backdrop Picker version goes when a new one is installed
+                        # with meta.json: every version of the plugin goes when a new one is installed
                         [ $INSTALL = 1 ] && grep -q "$GUID" "${d}meta.json" || continue
                     else
-                        case "$n" in BackdropPicker_*|"Backdrop Picker_"*) ;; *) continue ;; esac
+                        case "$n" in BackdropPicker_*|"Backdrop Picker_"*|"Key Art Lab_"*) ;; *) continue ;; esac
                     fi
                     say "plugin: tar bort $n"
                     run rm -rf "${d%/}" || say "plugin: OBS: kunde inte ta bort $d helt; ta bort den för hand"
@@ -226,6 +226,6 @@ echo
 curl -s -H "X-Picker-Key: $KEY" "$URL/plugin/health"
 echo
 echo
-say "klart. I Jellyfin: Plugins → Backdrop Picker"
+say "klart. I Jellyfin: Plugins → Key Art Lab"
 say "  Backend URL: http://${HOST:-<serverns-ip>}:$PORT"
 say "  Key:         värdet av PICKER_KEY i $ENV_FILE"
