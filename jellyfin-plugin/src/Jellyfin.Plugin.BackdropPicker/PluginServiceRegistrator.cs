@@ -10,6 +10,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<PickerClient>();
         serviceCollection.AddHostedService<NewName>();
+        serviceCollection.AddHostedService<BackdropOrder>();
         serviceCollection.AddHostedService<UpdateListener>();
     }
 }

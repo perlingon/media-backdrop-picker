@@ -18,8 +18,8 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 
 ## UI:t via Jellyfin
 
-Pluginens dashboardsida visar `index.html` via Jellyfin och skickar UI:ts anrop (`/`, `/api/*`, `/img/*`,
-`/poster/*`) vidare hit med `X-Picker-Key`. Därför använder `index.html` relativa sökvägar (`api/…`, inte `/api/…`).
+Pluginens dashboardsida visar UI:t (filerna i `ui/`, som servern sätter ihop till en sida) via Jellyfin och skickar UI:ts anrop (`/`, `/api/*`, `/img/*`,
+`/poster/*`) vidare hit med `X-Picker-Key`. Därför använder UI:t relativa sökvägar (`api/…`, inte `/api/…`).
 
 ## /plugin/backdrops
 
@@ -106,12 +106,26 @@ med `logo.id`, typen `Logo` och `logo.tag`.
 
 ## Logotyper (`/api/logos`)
 
-Provkörning: förslag på titellogotyper, inget skrivs till mediaservern. Kräver `POST /logo` i media-image-matcher.
+Förslag på titellogotyper. Sökningen skriver inget till mediaservern, det gör bara `take` och `undo` nedan. Kräver `POST /logo` och
+`POST /logo/crop` i media-image-matcher.
 
 - `GET /api/logos` – inställningar, läget för sökningen och en rad per titel (`status`: `change`, `new`, `same` eller `none`)
 - `POST /api/logos/run`, `/stop` – söker efter logotyper för titlar som saknar svar, eller vars svar är äldre än 30 dagar
 - `POST /api/logos/settings` – `{ mono, shape: wide|none|tall, minWidth, minHeight }`. Förslagen väljs om direkt, utan ny sökning
 - `GET /api/logos/:id` – alla kandidater i ordning, med varför någon valts bort. `POST` söker igen
+
+- `GET /api/logos/:id/crop/:key` – en av kandidaterna utan tom kant, som PNG. Det är den filen som sparas
+
+Titlarna i Översikt och Förslag:
+
+- `GET /api/titles` – varje titels läge: `state` är `new` (nytt logotypförslag), `help` (ingen bild dög), `wait` (inte skannad) eller `done`
+- `POST /api/title/:id/take` – `{ logo, backdrop }`, båda valfria. `logo` är en kandidats `key`, `null` för ingen logotyp eller `"current"`.
+  `backdrop` är en TMDB-sökväg, en URL eller `"auto"`. Den gamla logotypen sparas i `DATA_DIR/logos/backup/`, och titeln blir klar
+- `POST /api/title/:id/undo` – tillbaka till det som gällde före `take`. `POST /api/title/:id/later` lägger titeln sist i Förslag
+- `POST /api/scan`, `DELETE`, `GET` – startar, stoppar och följer backdrops till nya titlar, sedan logotyper, sedan masker
+- `POST /api/preview` `{ path }` – masken och bakgrunden för en bild som inte ligger i mediaservern. `GET /api/mask/:id?tag=` för den som gör det
+
+`/plugin/check` lägger också tillbaka en vald logotyp om mediaservern har bytt eller tagit bort den.
 
 Svaren sparas i `DATA_DIR/logos/`. Reglerna för valet står i `logos.js`.
 

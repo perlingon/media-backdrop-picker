@@ -26,7 +26,11 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
 - **Scheduled task** "Generate masks and backgrounds" (daily 04:00): starts `/api/masks/run` and follows it. Makes
   what is missing or was made with older rules. If the backend is restarted meanwhile (an update), the task
   asks it to go on with the rest. Stopping the task stops the backend too; the next run goes on from there.
-- **Dashboard page "Key Art Lab"** (admins only, with tabs Picker | Settings): the picker's own UI (`../index.html`) in the
+- **Backdrop order** (`BackdropOrder.cs`): Jellyfin 12.4 stores no order for a title's backdrops, so after a save or a
+  restart another one than the first can be shown. At startup, and a few seconds after a film, show or season is saved,
+  the plugin puts them back in the order of their files. It does so in Jellyfin's database, with the title's rows only
+  trading contents. Only files that Jellyfin has named itself (`backdrop`, `backdrop1` …, or `fanart`) are touched.
+- **Dashboard page "Key Art Lab"** (admins only; the address and key are on the plugin's settings page): the picker's own UI (`../ui`) in the
   dashboard. The plugin passes the UI's requests (`/`, `/api/*`, `/img/*`, `/poster/*`) on to the
   backend with the key, so the browser never needs port 3030. An iframe can't send Jellyfin's auth
   header, so the page first asks `POST /BackdropPicker/Ui/Session` (admin) for a random token that is

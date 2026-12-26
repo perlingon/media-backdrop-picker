@@ -1,11 +1,16 @@
-// Which logo a title should have. For now only a suggestion: nothing is written to the media server.
+// Which logo a title should have. Searching only makes suggestions; take() is what writes to the media server,
+// after a copy of the logo that was there has been kept, and undo() puts that one back.
 // media-image-matcher looks at the pictures (POST /logo); this file finds candidates, chooses and keeps the answers.
 //
 // DATA_DIR/logos/settings.json     what the user prefers, see DEFAULTS
 // DATA_DIR/logos/<item id>.json    { at, looked, stamp, title..., current, candidates }: enough to choose again with
 //                                  other settings without asking anybody
+// DATA_DIR/logos/choices.json      what has been decided, by item id: { url, tag, at, before } where url is null for no
+//                                  logo and 'current' for the one that was there; before = the copy, null if there was none
+// DATA_DIR/logos/backup/           the copies
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const DEFAULTS = { mono: true, shape: 'wide', minWidth: 500, minHeight: 150, ownLanguages: ['sv'] };
 const SHAPES = ['wide', 'none', 'tall'];
@@ -34,6 +39,8 @@ function alike(a, b) {
   for (const m of [p, q]) for (const n of m.values()) all += n;
   return all ? 2 * same / all : 0;
 }
+
+const keyOf = url => crypto.createHash('sha1').update(url).digest('hex').slice(0, 16);
 
 // ---------- the choice ----------
 /** What speaks for and against one candidate. reject = why it can't be used */
@@ -95,11 +102,13 @@ function readSettings(body, old) {
 
 /** find(item) -> { englishName, originalName, originalLanguage, candidates: [{ url, thumb, lang, provider, votes }] } */
 function createLogos({ media, matcher, dir, find, log = console }) {
-  const ROOT = path.join(dir, 'logos'), SETTINGS = path.join(ROOT, 'settings.json');
-  fs.mkdirSync(ROOT, { recursive: true });
+  const ROOT = path.join(dir, 'logos'), SETTINGS = path.join(ROOT, 'settings.json'), CHOICES = path.join(ROOT, 'choices.json'), BACKUP = path.join(ROOT, 'backup');
+  fs.mkdirSync(BACKUP, { recursive: true });
   const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
   const write = (f, o) => { fs.writeFileSync(f + '.tmp', JSON.stringify(o)); fs.renameSync(f + '.tmp', f); };
   let settings = { ...DEFAULTS, ...read(SETTINGS) };
+  const choices = read(CHOICES) || {};
+  const saveChoices = () => write(CHOICES, choices);
   const fileOf = id => path.join(ROOT, id + '.json');
 
   // ---------- media-image-matcher ----------
@@ -108,6 +117,23 @@ function createLogos({ media, matcher, dir, find, log = console }) {
     if (r.status === 404 || r.status === 501) throw new Error('media-image-matcher saknar /logo och behöver uppdateras');
     if (!r.ok) throw new Error('media-image-matcher svarade ' + r.status);
     return (await r.json()).logos;
+  }
+  /** The logo at url without its empty border, as PNG. The latest ones are kept: the page shows the file that is then saved */
+  const crops = new Map();
+  function crop(url) {
+    if (!crops.has(url)) {
+      const job = (async () => {
+        const r = await fetch(matcher + '/logo/crop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), signal: AbortSignal.timeout(60000) });
+        if (r.status === 404 || r.status === 501) throw new Error('media-image-matcher saknar /logo/crop och behöver uppdateras');
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error('media-image-matcher: ' + (j.error || r.status));
+        return Buffer.from(j.image, 'base64');
+      })();
+      crops.set(url, job);
+      job.catch(() => crops.delete(url));
+      if (crops.size > 40) crops.delete(crops.keys().next().value);
+    }
+    return crops.get(url);
   }
   async function rulesNow() {
     const r = await fetch(matcher + '/', { signal: AbortSignal.timeout(5000) });
@@ -126,8 +152,8 @@ function createLogos({ media, matcher, dir, find, log = console }) {
   }
   function line(d) {
     const { pick, status } = suggest(d);
-    lines.set(d.id, { id: d.id, name: d.name, year: d.year, type: d.type, status, unsure: !!pick?.j.unsure, current: d.current,
-      pick: pick && { url: pick.url, thumb: pick.thumb, lang: pick.lang, provider: pick.provider, seen: pick.seen } });
+    lines.set(d.id, { id: d.id, name: d.name, year: d.year, type: d.type, at: d.at, status, unsure: !!pick?.j.unsure, current: d.current,
+      pick: pick && { url: pick.url, key: keyOf(pick.url), thumb: pick.thumb, lang: pick.lang, provider: pick.provider, seen: pick.seen } });
   }
   async function look(item, rules) {
     const found = await find(item);
@@ -189,9 +215,9 @@ function createLogos({ media, matcher, dir, find, log = console }) {
   function detail(id) {
     const d = read(fileOf(id));
     if (!d) return null;
-    const { ranked, status } = suggest(d);
+    const { ranked, pick, status } = suggest(d);
     const { candidates: _, ...rest } = d;
-    return { ...rest, status, candidates: ranked.map(({ j, ...c }) => ({ ...c, reject: j.reject || null, unsure: !!j.unsure })) };
+    return { ...rest, status, pick: pick && { url: pick.url, key: keyOf(pick.url) }, choice: choices[id] || null, candidates: ranked.map(({ j, ...c }) => ({ ...c, key: keyOf(c.url), reject: j.reject || null, unsure: !!j.unsure })) };
   }
   function change(body) {
     settings = readSettings(body, settings);
@@ -207,8 +233,89 @@ function createLogos({ media, matcher, dir, find, log = console }) {
   }
   loadLines();
 
-  return { run, again, detail, change, stop: () => { job.stopped = true; },
+  // ---------- writing to the media server ----------
+  const writing = new Set();
+  const tagOf = async id => (await media.getItem(id))?.imageTags?.Logo || null;
+  async function alone(id, act) {
+    if (writing.has(id)) throw new Error('logotypen sparas redan');
+    writing.add(id);
+    try { return await act(); } finally { writing.delete(id); }
+  }
+  /** What is there now, to know it again: the stored answer follows along, so the title isn't searched again for our own change */
+  async function follow(id, tag, seen) {
+    const d = read(fileOf(id));
+    if (!d) return;
+    d.current = tag ? { tag, seen } : null;
+    write(fileOf(id), d); line(d);
+  }
+  async function keepCopy(id, tag) {
+    if (!tag) return null;
+    const r = await media.fetchImage(id, 'Logo', 0, { tag });
+    if (!r.ok) throw new Error('den nuvarande logotypen kunde inte sparas undan (' + r.status + ')');
+    const type = (r.headers.get('content-type') || 'image/png').split(';')[0], file = `${id}-${Date.now()}`;
+    fs.writeFileSync(path.join(BACKUP, file), Buffer.from(await r.arrayBuffer()));
+    return { file, type };
+  }
+  /** url = one of the title's candidates, null for no logo at all, or 'current' to keep the one that is there */
+  const take = (id, url) => alone(id, async () => {
+    const d = read(fileOf(id)), c = url && url !== 'current' ? d?.candidates.find(x => x.url === url) : null;
+    if (url && url !== 'current' && !c) throw new Error('logotypen finns inte bland förslagen');
+    const tag = await tagOf(id), had = choices[id];
+    if (url === 'current' || (!url && !tag)) {                            // nothing to write
+      choices[id] = had?.changed ? { ...had, at: Date.now() } : { url, tag, at: Date.now(), before: null, changed: false };
+      saveChoices(); return choices[id];
+    }
+    const data = c && await crop(url);                                    // before anything is changed
+    // The copy is of what was there before the first choice, so that undoing twice doesn't bring back our own
+    const before = had?.changed ? had.before : await keepCopy(id, tag);
+    // Noted before it is written, so that the copy is found again whatever happens in between
+    choices[id] = { url, tag: null, at: Date.now(), before, changed: true }; saveChoices();
+    try { if (data) await media.setImage(id, 'Logo', data, 'image/png'); else await media.deleteImage(id, 'Logo', 0); }
+    catch (e) { if (had) choices[id] = had; else delete choices[id]; saveChoices(); throw e; }
+    const now = await tagOf(id);
+    if (!!now !== !!data) throw new Error('Jellyfin sparade inte ändringen');
+    const s = c?.seen;
+    // As it looks without its border
+    await follow(id, now, s && !s.empty ? { ...s, width: s.box[2], height: s.box[3], box: [0, 0, s.box[2], s.box[3]] } : s);
+    choices[id].tag = now; saveChoices();
+    return choices[id];
+  });
+  /** Back to how it was before take(). The title is then open for a new decision */
+  const undo = id => alone(id, async () => {
+    const c = choices[id];
+    if (!c) return { undone: false };
+    if (c.changed) {
+      const copy = c.before && fs.readFileSync(path.join(BACKUP, c.before.file));
+      if (copy) await media.setImage(id, 'Logo', copy, c.before.type);
+      else if (await tagOf(id)) await media.deleteImage(id, 'Logo', 0);
+      const tag = await tagOf(id);
+      await follow(id, tag, copy ? (await ask({ images: { copy: copy.toString('base64') } }).catch(() => ({}))).copy || null : null);
+    }
+    delete choices[id]; saveChoices();
+    return { undone: true };
+  });
+  /** After the server has changed the title: if our logo was replaced or removed, it is put back */
+  async function check(id) {
+    const c = choices[id];
+    if (!c?.changed || writing.has(id)) return { status: 'none' };
+    const tag = await tagOf(id);
+    if (tag === c.tag) return { status: 'ok' };
+    return alone(id, async () => {
+      const data = c.url && await crop(c.url);
+      if (data && tag) {                                                  // the same file can have got a new tag
+        const r = await media.fetchImage(id, 'Logo', 0, { tag });
+        if (r.ok && Buffer.from(await r.arrayBuffer()).equals(data)) { c.tag = tag; saveChoices(); return { status: 'ok' }; }
+      }
+      if (data) await media.setImage(id, 'Logo', data, 'image/png'); else await media.deleteImage(id, 'Logo', 0);
+      c.tag = await tagOf(id); saveChoices();
+      log.log(`Logotypen lades tillbaka: ${lines.get(id)?.name || id}`);
+      return { status: 'restored' };
+    });
+  }
+
+  return { run, again, detail, change, take, undo, check, crop, choices, stop: () => { job.stopped = true; }, job: () => job, lines,
+    candidate: (id, n) => read(fileOf(id))?.candidates.find(c => keyOf(c.url) === n) || null,
     list: () => ({ settings, job, items: [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, 'sv')) }) };
 }
 
-module.exports = { createLogos, rankLogos, sameLogo, alike, DEFAULTS };
+module.exports = { createLogos, keyOf, rankLogos, sameLogo, alike, DEFAULTS };

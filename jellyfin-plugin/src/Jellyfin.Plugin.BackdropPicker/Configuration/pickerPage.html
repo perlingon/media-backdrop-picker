@@ -7,39 +7,48 @@
 <body>
 <div id="BackdropPickerUiPage" data-role="page" class="page type-interior">
     <style>
-        #BackdropPickerUiPage .bp-tabs { display: flex; gap: .5em; margin: 0 0 1em; border-bottom: 1px solid rgba(128,128,128,.3); }
-        #BackdropPickerUiPage .bp-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: inherit; padding: .6em 1em; font: inherit; cursor: pointer; opacity: .7; }
-        #BackdropPickerUiPage .bp-tabs button.bp-active { border-bottom-color: #00a4dc; opacity: 1; cursor: default; }
-        #BackdropPickerUiPage .bp-frame { display: block; width: 100%; height: calc(100vh - 9em); border: 0; }
-        #BackdropPickerUiPage .bp-error { padding: 2em; color: #cc3333; }
+        /* Lined up with the edges: the picker has its own margins, and the width its views may have */
+        #BackdropPickerUiPage > [data-role=content] { padding: 0; }
+        #BackdropPickerUiPage .bp-frame { display: block; width: 100%; height: calc(100vh - 6em); border: 0; }
+        #BackdropPickerUiPage .bp-error { padding: 2em; }
+        #BackdropPickerUiPage .bp-error p { color: #cc3333; }
+        #BackdropPickerUiPage .bp-width { width: 100vw; max-width: var(--max-width-page, 75rem); height: 0; }
     </style>
     <div data-role="content">
-        <div class="bp-tabs">
-            <button type="button" data-page="BackdropPickerUi" class="bp-active">Picker</button>
-            <button type="button" data-page="Key Art Lab">Settings</button>
-        </div>
-        <div id="bpUiError" class="bp-error" hidden></div>
-        <iframe id="bpUiFrame" class="bp-frame" title="Key Art Lab" referrerpolicy="no-referrer" hidden></iframe>
+        <div class="bp-width"></div>
+        <div id="bpUiError" class="bp-error" hidden><p></p><a href="#" class="button-link">Settings</a></div>
+        <iframe id="bpUiFrame" class="bp-frame" title="Key Art Lab" referrerpolicy="no-referrer" allow="fullscreen" allowfullscreen hidden></iframe>
     </div>
     <script type="text/javascript">
         (function () {
             var page = document.querySelector('#BackdropPickerUiPage');
             var frame = page.querySelector('#bpUiFrame');
             var error = page.querySelector('#bpUiError');
-            page.querySelectorAll('.bp-tabs button:not(.bp-active)').forEach(function (b) {
-                b.addEventListener('click', function () { Dashboard.navigate('configurationpage?name=' + encodeURIComponent(b.getAttribute('data-page'))); });
-            });
+            function settings() { Dashboard.navigate('configurationpage?name=' + encodeURIComponent('Key Art Lab')); }
+            error.querySelector('a').addEventListener('click', function (e) { e.preventDefault(); settings(); });
             function fail(text) {
                 frame.hidden = true;
-                error.textContent = text;
+                error.querySelector('p').textContent = text;
                 error.hidden = false;
             }
+            // The iframe can't read the page's CSS variables, so the width goes along in the address
+            function width() {
+                var px = parseFloat(getComputedStyle(page.querySelector('.bp-width')).maxWidth);
+                return px > 300 ? '?width=' + Math.round(px) : '';
+            }
+            // Whatever is above the picker keeps its height, the rest of the window is the picker's
+            function fit() { if (!frame.hidden) frame.style.height = Math.max(window.innerHeight - frame.getBoundingClientRect().top - window.scrollY, 400) + 'px'; }
+            function fromPicker(e) { if (e.source === frame.contentWindow && e.data && e.data.keyArtLab === 'settings') settings(); }
+            page.addEventListener('pagehide', function () { window.removeEventListener('message', fromPicker); window.removeEventListener('resize', fit); });
             page.addEventListener('pageshow', function () {
-                if (frame.getAttribute('src')) return;
+                window.addEventListener('message', fromPicker);
+                window.addEventListener('resize', fit);
+                if (frame.getAttribute('src')) return fit();
                 ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('BackdropPicker/Ui/Session'), dataType: 'json' }).then(function (s) {
                     if (!s.configured) return fail('Set the backend URL and key on the plugin\'s settings page first.');
-                    frame.src = ApiClient.getUrl(s.path);
+                    frame.src = ApiClient.getUrl(s.path) + width();
                     frame.hidden = false;
+                    fit();
                 }, function () { fail('Could not start the picker (admins only).'); });
             });
         })();

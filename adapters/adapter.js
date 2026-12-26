@@ -7,7 +7,7 @@
 //   id, kind: 'movie'|'series'|'season'|'episode'|'other', name, year,
 //   providerIds: { tmdb?, tvdb?, tvmaze?, imdb? },
 //   seriesId?, seasonNumber?,
-//   imageTags?: { Primary?: tag, ... }, backdropTags?: [tag, ...]
+//   imageTags?: { Primary?: tag, ... }, backdropTags?: [tag, ...], added?: ISO date
 // }
 // Image       = { index, tag, width?, height? }
 // RemoteImage = { url, thumb, provider, language, width, height, votes, rating }
@@ -24,6 +24,7 @@
 //
 // Optional (a server without them just loses that feature):
 //   moveImage(itemId, type, index, newIndex)
+//   setImage(itemId, type, data, contentType) -> puts the bytes there in place of the image of that type (logos)
 //   remoteImages(itemId, type)             -> RemoteImage[] from the server's own image providers
 //   fetchImage(itemId, type, index, opts)  -> fetch Response (authenticated), for proxying to the UI
 //   metadataLanguage(itemId)              -> 'sv', the language the server fetches the item's metadata in
