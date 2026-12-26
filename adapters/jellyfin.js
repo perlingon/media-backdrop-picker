@@ -35,6 +35,16 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
     return (r.Items || []).map(toItem);
   }
 
+  // Titles in random order, for trying things out on. Genre names differ with the metadata language
+  const ANIMATION = ['Animation', 'Animerat', 'Animerad', 'Tecknat', 'Anime'];
+  async function randomItems({ kind, animated = false, limit = 50 }) {
+    const q = new URLSearchParams({ userId: user, includeItemTypes: TYPE_OF_KIND[kind], recursive: 'true', sortBy: 'Random', limit, fields: 'Genres', isMissing: 'false' });
+    if (animated) q.set('genres', ANIMATION.join('|'));
+    const found = (await json(`/Items?${q}`)).Items || [];
+    return found.filter(i => ['season', 'episode'].includes(kind) || animated === (i.Genres || []).some(g => ANIMATION.includes(g)))
+      .map(i => ({ ...toItem(i), seriesName: i.SeriesName || null }));
+  }
+
   async function getItem(itemId) {
     try { return toItem(await json(`/Users/${user}/Items/${itemId}`)); }
     catch (e) { if (/Jellyfin 404/.test(e.message)) return null; throw e; }
@@ -105,7 +115,7 @@ function createJellyfinAdapter({ base, token, user, client = 'backdrop-picker', 
     return { ok: true, name: 'Jellyfin', version: j.Version || null };
   }
 
-  return { kind: 'jellyfin', listItems, getItem, getImages, deleteImage, addImageFromUrl, moveImage, remoteImages,
+  return { kind: 'jellyfin', listItems, randomItems, getItem, getImages, deleteImage, addImageFromUrl, moveImage, remoteImages,
     imageUrl, fetchImage, getBackdropLimit, ping };
 }
 

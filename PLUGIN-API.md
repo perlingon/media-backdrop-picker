@@ -90,6 +90,12 @@ Köas när en klient frågar, när backdrop-picker skrivit nya bilder, och efter
 äldre version av reglerna). `POST /api/masks/run` går igenom allt direkt, `GET /api/masks` visar läget. Sparas i
 `DATA_DIR/masks/` och städas när bilden inte längre används.
 
+## Slumpade bilder (`/api/samples`)
+
+För demosidan i media-image-matcher. `GET /api/samples?groups=movie,season&count=24` ger slumpade titlar jämnt fördelade
+på grupperna `movie`, `animated-movie`, `series`, `animated-series`, `season` och `episode`:
+`[{ id, type, tag, name, group }]`. `GET /api/samples/:id/:type?tag=` är bilden i original, med `w=200` en liten.
+
 ## Adaptern
 
 All kontakt med mediaservern går via `adapters/` (`MediaServerAdapter`, se `adapters/adapter.js`).

@@ -1102,6 +1102,16 @@ http.createServer(async (req, res) => {
     if (p === '/api/run' && req.method === 'POST') { runBatch(); return send(res, 202, { started: true }); }
     if (p === '/api/masks/run' && req.method === 'POST') { masks?.sweep(); return send(res, 202, { started: !!masks }); }
     if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
+    if (p === '/api/samples' && req.method === 'GET')
+      return send(res, 200, await require('./samples').samples(media, (u.searchParams.get('groups') || '').split(','), parseInt(u.searchParams.get('count') || '0')));
+    const sample = req.method === 'GET' && p.match(/^\/api\/samples\/([0-9a-f]+)\/(Backdrop|Primary|Thumb)$/);
+    if (sample) {
+      const small = u.searchParams.get('w') === String(SMALL);
+      const r = await media.fetchImage(sample[1], sample[2], 0, { tag: (u.searchParams.get('tag') || '').replace(/[^\w-]/g, ''), ...(small && { maxWidth: SMALL, quality: 80 }) });
+      if (!r.ok) return send(res, 404, { error: 'ingen bild' });
+      res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'private, max-age=86400' });
+      return res.end(Buffer.from(await r.arrayBuffer()));
+    }
     if (p === '/api/recover-reviewed' && req.method === 'POST') { runRecover(u.searchParams.get('apply') === '1'); return send(res, 202, { started: true }); }
     if (p === '/api/recover-reviewed' && req.method === 'GET') return send(res, 200, recover);
 
