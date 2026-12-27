@@ -1264,7 +1264,7 @@ async function handlePlugin(req, res, u, p) {
     if (!masks) return send(res, 404, { status: 'off' });
     const r = await recipe();
     if (!r) return send(res, 503, { status: 'matcher-down' });
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ETag: `"recipe-${r.version}"` });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ETag: `"recipe-${r.version}-${r.hash}"` });
     return res.end(r.body);
   }
   if (p === '/plugin/masks' && req.method === 'GET') return masks ? send(res, 200, masks.list()) : send(res, 404, { status: 'off' });
@@ -1304,7 +1304,8 @@ async function recipe() {
     const r = await fetch(MATCHER + '/recipe', { signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const body = await r.text();
-    recipeCache = { at: Date.now(), body, version: JSON.parse(body).recipe ?? 0 };
+    recipeCache = { at: Date.now(), body, version: JSON.parse(body).recipe ?? 0,
+      hash: require('crypto').createHash('sha256').update(body).digest('hex').slice(0, 12) };      // what only clients draw, such as layouts, changes without a new number
   } catch (e) {
     console.log(`[masker] receptet kunde inte hämtas: ${e.message}`);
     if (recipeCache) recipeCache.at = Date.now() - 4 * 60 * 1000;   // försöker igen om en minut
