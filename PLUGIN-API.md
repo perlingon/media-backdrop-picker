@@ -14,8 +14,8 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `GET /plugin/new/:itemId` | Resultatet av senaste jobbet för titeln |
 | `GET /plugin/masks` | Alla färdiga masker (se Masker) |
 | `GET /plugin/recipe` | Receptet för skärmbakgrunden (`background.json` från media-image-matcher) |
-| `GET /plugin/mask/:itemId?tag=` | Beslutet och skärmbakgrunden för en backdrop |
-| `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=` | En av bilderna |
+| `GET /plugin/mask/:itemId?tag=&fade=&shift=&placement=` | Beslutet och skärmbakgrunden för en backdrop |
+| `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=&fade=&shift=&placement=` | En av bilderna |
 | `GET /plugin/logo/:itemId` | Vilka logotyper en film eller serie har (se Tre logotyper) |
 | `GET /plugin/logo/:itemId/{main,dark,light}?v=` | En av dem |
 
@@ -88,6 +88,19 @@ mediaservern ändras aldrig.
 - `version` byts när bilden räknats om. Skicka den som `v` till bilderna, så kan de cachas för alltid.
 - Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte
   16:9, för liten eller fel sorts titel), `failed` (försöks igen efter 10 minuter), `off`.
+
+`fade`, `shift` och `placement` väljer en annan variant av samma bild. Skicka samma värden till bilderna som till beslutet:
+
+| Parameter | Värden | Vad |
+|---|---|---|
+| `fade` | `left,bottom` (standard), `left,right,bottom`, `none` | Sidorna som tonas ut. Ordningen spelar ingen roll |
+| `shift` | `auto` (standard), `none` | Om bilden får flyttas |
+| `placement` | `right` (standard) | Var i layouten bilden ligger |
+
+Värden som inte finns eller inte är gjorda än ger 400 med `{ "status": "bad-request", "error": … }`. `fade` i svaret är sidorna som tonats, och saknas
+i äldre svar, som alltid är `left,bottom`. Speglingen är densamma i alla varianter. En variant räknas för hela biblioteket först när en
+klient har frågat efter den, och städas bort när ingen gjort det på 60 dagar. Tills den finns är svaret `queued`, och klienten kan använda
+standardvarianten så länge.
 
 `/plugin/recipe` är `background.json` från media-image-matchers `GET /recipe`, för klienter som bakar bakgrunden själva när
 ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>"`. Hålls i 5 minuter; 503 om matchern aldrig svarat.

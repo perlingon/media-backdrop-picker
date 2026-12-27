@@ -5,10 +5,10 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { after, before, beforeEach, test } = require('node:test');
-const { createMasks } = require('../masks');
+const { createMasks, variantOf } = require('../masks');
 
 const b64 = s => Buffer.from(s).toString('base64');
-let matcher, url, asked, versions, answers, items, fetched, dir, masks;
+let matcher, url, asked, old, versions, answers, items, fetched, dir, masks;
 const quiet = { log() {}, error() {} };
 
 before(async () => {
@@ -17,11 +17,13 @@ before(async () => {
       const reply = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
       if (req.method === 'GET') return reply(200, { ok: true, mask: versions });
       const body = JSON.parse(d), picture = Buffer.from(body.image, 'base64').toString();
-      asked.push({ picture, allowMirror: body.allowMirror });
+      asked.push({ picture, allowMirror: body.allowMirror, ...(body.fade && { fade: body.fade, shift: body.shift }) });
+      if (answers[body.fade] === 'fail') return reply(500, { error: 'nope' });
       if (answers[picture] === 'fail') return reply(500, { error: 'nope' });
       if (answers[picture] === 'tall') return reply(200, { ...versions, unsupported: 'not 16:9' });
-      reply(200, { ...versions, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false },
-        mask: b64('mask of ' + picture), images: { 1280: b64('small ' + picture), 1920: b64('large ' + picture) },
+      const how = old ? {} : { asked: { fade: (body.fade || 'left,bottom').split(',').filter(s => s !== 'none'), shift: body.shift || 'auto', placement: 'right' } };
+      reply(200, { ...versions, ...how, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false },
+        mask: b64('mask of ' + picture), images: { 1280: b64('small ' + picture + (body.fade ? ' ' + body.fade : '')), 1920: b64('large ' + picture) },
         background: { layers: [{ name: 'tiles', blend: [['overlay', 1]], image: b64('tiles') }], screen: { left: .24, top: 0, width: .69, height: .74 }, picture: { left: .54, top: 0, width: .41, height: .44 }, edges: {}, client: {} } });
     });
   });
@@ -39,7 +41,7 @@ const make = () => createMasks({ media, matcher: url, dir, log: quiet });
 const idle = async m => { do await new Promise(r => setTimeout(r, 15)); while (m.status().running); };
 
 beforeEach(() => {
-  asked = []; answers = {}; fetched = 0; versions = { rules: 1, render: 1, recipe: 1 };
+  asked = []; old = false; answers = {}; fetched = 0; versions = { rules: 1, render: 1, recipe: 1 };
   items = {
     a1: { id: 'a1', kind: 'movie', imageTags: {}, backdropTags: ['t1', 't2'], files: ['left cat', 'dog'] },
     b1: { id: 'b1', kind: 'series', imageTags: {}, backdropTags: ['t3'], files: ['sea'] },
@@ -181,4 +183,71 @@ test('a stopped pass leaves the rest, but not what somebody waits for', async ()
   await idle(masks);
   assert.deepEqual(masks.list().ready.sort(), ['t1', 't2', 't4']);
   assert.equal((await masks.sweep()).queued, 1);
+  await idle(masks);
+});
+
+test('what fade, shift and placement ask for', () => {
+  const name = (fade, shift, placement) => variantOf({ fade, shift, placement }).name;
+  assert.equal(name(), '');
+  assert.equal(name('bottom,left', 'auto', 'right'), '');
+  assert.equal(name('bottom,right,left'), 'lrb');
+  assert.equal(name('none', 'none'), 'whole-still');
+  assert.equal(name(null, 'none'), 'still');
+  for (const [wrong, words] of [[{ fade: 'all' }, /not made yet/], [{ fade: 'left,right' }, /not made yet/], [{ fade: 'up' }, /must be/],
+    [{ shift: 'up' }, /must be/], [{ placement: 'center' }, /not made yet/], [{ placement: 'up' }, /must be/]]) assert.match(variantOf(wrong).error, words);
+});
+
+test('a variant is made once somebody asks, and then for the whole library', async () => {
+  await masks.sweep(); await idle(masks);
+  assert.equal(asked.length, 4);
+  const usual = await masks.get('a1', 't1');
+  assert.deepEqual(await masks.get('a1', 't1', 'lrb'), { status: 'queued' });
+  await idle(masks);
+  assert.deepEqual(asked.slice(4).map(a => [a.picture, a.fade, a.shift]), [['left cat', 'left,right,bottom', 'auto'], ['dog', 'left,right,bottom', 'auto']]);
+  const wide = await masks.get('a1', 't1', 'lrb');
+  assert.deepEqual([wide.fade, wide.mirror], [['left', 'right', 'bottom'], usual.mirror]);
+  assert.equal(wide.version, usual.version + '-lrb');
+  assert.equal(fs.readFileSync(masks.file('a1', 't1', 'image', 1, 'lrb').file, 'utf8'), 'small left cat left,right,bottom');
+  assert.equal(fs.readFileSync(masks.file('a1', 't1', 'image', 1).file, 'utf8'), 'small left cat');
+  assert.deepEqual(masks.list().ready, ['t1', 't2', 't3', 't4']);
+  const later = make();                          // remembered after a restart
+  assert.equal((await later.sweep()).queued, 2);
+  await idle(later);
+  assert.equal((await later.sweep()).queued, 0);
+  assert.equal(later.status().pictures, 4);
+});
+
+test('a title that may not be mirrored keeps that in its variants', async () => {
+  items.a1.imageTags = { Thumb: 'x' };
+  await masks.get('a1', 't1', 'whole-still'); await idle(masks);
+  const r = await masks.get('a1', 't1', 'whole-still');
+  assert.equal(r.mirror, false);
+  assert.match(r.version, /n-whole-still$/);
+  assert.deepEqual(asked.filter(a => a.fade).map(a => [a.allowMirror, a.fade, a.shift])[0], [false, 'none', 'none']);
+});
+
+test('a variant that fails leaves the usual one alone', async () => {
+  answers = { 'left,right,bottom': 'fail' };
+  await masks.get('a1', 't1', 'lrb'); await idle(masks);
+  assert.deepEqual(await masks.get('a1', 't1', 'lrb'), { status: 'failed' });
+  assert.equal((await masks.get('a1', 't1')).mirror, true);
+});
+
+test('an older media-image-matcher does not pass the usual one off as a variant', async () => {
+  old = true;
+  await masks.get('a1', 't1', 'lrb'); await idle(masks);
+  assert.deepEqual(await masks.get('a1', 't1', 'lrb'), { status: 'failed' });
+  assert.equal((await masks.get('a1', 't1')).mirror, true);
+});
+
+test('a variant nobody asks for any more is cleared out', async () => {
+  await masks.sweep();
+  await masks.get('a1', 't1', 'lrb'); await idle(masks);
+  const file = path.join(dir, 'masks', 'index.json'), index = JSON.parse(fs.readFileSync(file, 'utf8'));
+  index.variants.lrb -= 61 * 864e5;
+  fs.writeFileSync(file, JSON.stringify(index));
+  const later = make();
+  assert.equal((await later.sweep()).queued, 0);
+  assert.equal(fs.readdirSync(path.join(dir, 'masks')).filter(f => f !== 'index.json').length, 4);
+  assert.equal(later.list().ready.length, 4);
 });
