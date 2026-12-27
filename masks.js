@@ -2,8 +2,13 @@
 // media-image-matcher does the work (POST /mask); this file decides what to ask for, keeps the answers and hands them out.
 //
 // DATA_DIR/masks/<key>/     one folder per picture: meta.json, mask.png, <width>.webp, <layer>.webp
-//                           key = start of the file's SHA-256, plus "-n" when it may not be mirrored
-// DATA_DIR/masks/index.json { tags: { "<itemId>/<tag>": { key } | { unsupported } | { error } } }
+//                           key = start of the file's SHA-256, plus "-n" when it may not be mirrored,
+//                           plus "-<variant>" for any but the usual one
+// DATA_DIR/masks/index.json { tags: { "<itemId>/<tag>[~<variant>]": { key } | { unsupported } | { error } },
+//                             variants: { <variant>: when a client last asked for it } }
+//
+// A variant is another way to finish the same picture (variantOf). The usual one is always made. The others are made
+// for the whole library once a client has asked for one, and cleared out when none has for VARIANT_KEPT.
 //
 // Jellyfin's tag changes when a picture is written again, even if it is the same picture. The key doesn't, so
 // such a picture is only fetched and recognised, never worked out twice.
@@ -13,7 +18,29 @@ const path = require('path');
 
 const WIDTHS = [1280, 1920];
 const KINDS = ['movie', 'series', 'season'];
+const VARIANT_KEPT = 60 * 864e5;
 const RETRY = 10 * 60e3;          // a picture that failed is left alone this long, whoever asks for it
+
+// The sides that can be faded so far, and what they are called in a variant's name; media-image-matcher makes the masks
+const FADES = { 'left,bottom': '', 'left,right,bottom': 'lrb', none: 'whole' };
+const SIDES = ['left', 'right', 'top', 'bottom'];
+
+/** { name } for the variant that fade, shift and placement (as in the address, or null) ask for; { error } when it can't be made. '' = the usual one */
+function variantOf({ fade = null, shift = null, placement = null } = {}) {
+  if (placement && placement !== 'right') return { error: ['center', 'left'].includes(placement) ? `placement ${placement} is not made yet: only right` : 'placement must be right, center or left' };
+  if (shift && !['auto', 'none'].includes(shift)) return { error: 'shift must be auto or none' };
+  const sides = fade === 'all' ? SIDES : (fade || 'left,bottom').split(',').map(s => s.trim());
+  if (fade !== 'none' && !sides.every(s => SIDES.includes(s))) return { error: `fade must be none, all, or some of: ${SIDES.join(', ')}` };
+  const sorted = fade === 'none' ? 'none' : SIDES.filter(s => sides.includes(s)).join(',');
+  if (!(sorted in FADES)) return { error: `fade ${sorted} is not made yet: only ${Object.keys(FADES).join(' or ')}` };
+  return { name: [FADES[sorted], shift === 'none' && 'still'].filter(Boolean).join('-') };
+}
+/** What to ask media-image-matcher for. An older version ignores it, and leaves "asked" out of its answer */
+const askFor = variant => {
+  const words = variant.split('-');
+  return { fade: Object.keys(FADES).find(f => FADES[f] && words.includes(FADES[f])) || 'left,bottom', shift: words.includes('still') ? 'none' : 'auto', placement: 'right' };
+};
+const NAMES = new Set(Object.keys(FADES).flatMap(fade => [variantOf({ fade }).name, variantOf({ fade, shift: 'none' }).name]));
 
 /** thumbs (thumbs.js): owns(item) = the title's thumb is one we make, settle(item) = make sure that owns() knows it */
 function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
@@ -43,20 +70,28 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
     }
     return metas.get(key);
   }
-  const at = (id, tag) => `${id}/${tag}`;
-  const entryOf = (id, tag) => index.tags[at(id, tag)] || null;
+  const at = (id, tag, variant = '') => `${id}/${tag}${variant && '~' + variant}`;
+  const entryOf = (id, tag, variant) => index.tags[at(id, tag, variant)] || null;
+  /** The variants every picture is to have */
+  const kept = () => ['', ...Object.keys(index.variants || {}).filter(v => NAMES.has(v) && Date.now() - index.variants[v] < VARIANT_KEPT)];
+  function askedFor(variant) {
+    if (!variant || Date.now() - (index.variants?.[variant] || 0) < 864e5) return;      // once a day is enough
+    index.variants = { ...index.variants, [variant]: Date.now() };
+    saveIndex();
+  }
   // Cards show the thumb, which can't be mirrored along with the backdrop, unless we make it ourselves
   const lockedOf = item => !!item.imageTags?.Thumb && !thumbs?.owns(item);
 
-  function isDone(item, tag, now) {
-    const e = entryOf(item.id, tag);
+  const allDone = (item, tag, now) => kept().every(v => isDone(item, tag, now, v));
+  function isDone(item, tag, now, variant) {
+    const e = entryOf(item.id, tag, variant);
     if (!e || e.locked !== lockedOf(item)) return false;
     if (e.error) return false;
     if (e.unsupported) return e.stamp === now;
     return metaOf(e.key)?.stamp === now;
   }
 
-  function store(key, answer, now) {
+  function store(key, answer, now, variant) {
     const folder = path.join(ROOT, key), fresh = folder + '.new';
     fs.rmSync(fresh, { recursive: true, force: true });
     fs.mkdirSync(fresh);
@@ -66,8 +101,9 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
     for (const l of answer.background.layers) if (/^[a-z]{1,20}$/.test(l.name)) put(`${l.name}.webp`, l.image);
     const d = answer.decision;
     const meta = {
-      stamp: now, version: `${now}-${key.slice(0, 8)}${key.endsWith('-n') ? 'n' : ''}`,
+      stamp: now, version: `${now}-${key.slice(0, 8)}${/^\w+-n(-|$)/.test(key) ? 'n' : ''}${variant && '-' + variant}`,
       rules: answer.rules, render: answer.render, recipe: answer.recipe,
+      ...(answer.asked && { fade: answer.asked.fade }),
       mirror: d.mirror, shift: d.shift, fill: d.fill, fadeRight: d.fade_right, solidLeft: d.solid_left, solidRight: d.solid_right,
       widths: Object.keys(answer.images).map(Number).sort((a, b) => a - b),
       background: { layers: answer.background.layers.map(l => ({ name: l.name, blend: l.blend })), screen: answer.background.screen, picture: answer.background.picture, edges: answer.background.edges, client: answer.background.client },
@@ -79,7 +115,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   }
 
   // ---------- working through the pictures, one at a time ----------
-  async function makeOne(item, i, tag) {
+  async function makeOne(item, i, tag, variants) {
     const now = stamp(await currentVersions()), locked = lockedOf(item);
     const r = await media.fetchImage(item.id, 'Backdrop', i, { tag });
     if (!r.ok) throw new Error(`Jellyfin ${r.status}`);
@@ -87,43 +123,53 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
     // The server answers with whatever is at that place now, so make sure it was still the same picture
     const after = await media.getItem(item.id);
     if (after?.backdropTags[i] !== tag) return;
-    const key = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32) + (locked ? '-n' : '');
+    const hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32) + (locked ? '-n' : '');
+    for (const v of variants) {
+      try { await makeVariant(item, tag, data, hash + (v && '-' + v), v, now, locked); }
+      catch (err) { failedAt(item, i, tag, v, err); }
+    }
+  }
+  async function makeVariant(item, tag, data, key, variant, now, locked) {
     if (metaOf(key)?.stamp !== now) {
       const m = await fetch(matcher + '/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: data.toString('base64'), allowMirror: !locked, widths: WIDTHS }), signal: AbortSignal.timeout(180e3) });
+        body: JSON.stringify({ image: data.toString('base64'), allowMirror: !locked, widths: WIDTHS, ...(variant && askFor(variant)) }), signal: AbortSignal.timeout(180e3) });
       const answer = await m.json().catch(() => ({}));
       if (!m.ok) throw new Error(`media-image-matcher ${m.status}: ${answer.error || ''}`);
+      if (variant && !answer.asked) throw new Error('media-image-matcher is too old for ' + JSON.stringify(askFor(variant)));
       if (answer.unsupported) {
-        index.tags[at(item.id, tag)] = { unsupported: answer.unsupported, stamp: now, locked };
+        index.tags[at(item.id, tag, variant)] = { unsupported: answer.unsupported, stamp: now, locked };
         return saveIndex();
       }
-      store(key, answer, stamp(answer));
+      store(key, answer, stamp(answer), variant);
       status.made++;
     }
-    index.tags[at(item.id, tag)] = { key, locked };
+    index.tags[at(item.id, tag, variant)] = { key, locked };
     saveIndex();
+  }
+  function failedAt(item, i, tag, variant, err) {
+    log.error(`mask ${item.id} #${i}${variant && ' ' + variant}: ${err.message}`);
+    status.failed++;
+    // An older answer is better than none, so it stays
+    if (!entryOf(item.id, tag, variant)?.key) { index.tags[at(item.id, tag, variant)] = { error: err.message, at: Date.now(), locked: lockedOf(item) }; saveIndex(); }
   }
 
   async function makeItem(id) {
     const item = await media.getItem(id);
     const wanted = new Set((item?.backdropTags || []).map(t => at(id, t)));
     let gone = false;
-    for (const k of Object.keys(index.tags)) if (k.startsWith(id + '/') && !wanted.has(k)) { delete index.tags[k]; gone = true; }
+    for (const k of Object.keys(index.tags)) if (k.startsWith(id + '/') && !wanted.has(k.split('~')[0])) { delete index.tags[k]; gone = true; }
     if (gone) saveIndex();
     if (!item || !KINDS.includes(item.kind)) return;
     await thumbs?.settle(item);
     const now = stamp(await currentVersions());
     for (const [i, tag] of item.backdropTags.entries()) {
-      if (isDone(item, tag, now)) continue;
-      const e = entryOf(id, tag);
-      if (e?.error && Date.now() - e.at < RETRY) continue;
-      try { await makeOne(item, i, tag); }
-      catch (err) {
-        log.error(`mask ${id} #${i}: ${err.message}`);
-        status.failed++;
-        // An older answer is better than none, so it stays
-        if (!e?.key) { index.tags[at(id, tag)] = { error: err.message, at: Date.now(), locked: lockedOf(item) }; saveIndex(); }
-      }
+      const todo = kept().filter(v => {
+        const e = entryOf(id, tag, v);
+        return !isDone(item, tag, now, v) && !(e?.error && Date.now() - e.at < RETRY);
+      });
+      if (!todo.length) continue;
+      try { await makeOne(item, i, tag, todo); }
+      catch (err) { todo.forEach(v => failedAt(item, i, tag, v, err)); }
     }
   }
 
@@ -180,15 +226,20 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
       try { items.push(...await media.listItems({ seriesId: s.id })); } catch (e) { complete = false; log.error(`masks, seasons of ${s.id}: ${e.message}`); }
     }
     for (const it of titles) await thumbs?.settle(it).catch(e => log.error(`masks, thumb of ${it.id}: ${e.message}`));
-    const todo = items.filter(it => it.backdropTags.some(t => !isDone(it, t, now)));
+    const todo = items.filter(it => it.backdropTags.some(t => !allDone(it, t, now)));
     // Never clear anything on a list that could be cut short
     if (complete && titles.length) {
       const live = new Set(items.flatMap(it => it.backdropTags.map(t => at(it.id, t))));
-      for (const k of Object.keys(index.tags)) if (!live.has(k)) delete index.tags[k];
+      const variants = kept();
+      for (const v of Object.keys(index.variants || {})) if (!variants.includes(v)) delete index.variants[v];
+      for (const k of Object.keys(index.tags)) {
+        const [picture, variant = ''] = k.split('~');
+        if (!live.has(picture) || !variants.includes(variant)) delete index.tags[k];
+      }
       saveIndex();
       const used = new Set(Object.values(index.tags).map(e => e.key));
       if (!working) for (const f of fs.readdirSync(ROOT, { withFileTypes: true })) {
-        if (f.isDirectory() && /^[0-9a-f]{32}(-n)?(\.new)?$/.test(f.name) && !used.has(f.name)) {
+        if (f.isDirectory() && /^[0-9a-f]{32}(-[a-z]+)*(\.new)?$/.test(f.name) && !used.has(f.name)) {
           fs.rmSync(path.join(ROOT, f.name), { recursive: true, force: true }); metas.delete(f.name);
         }
       }
@@ -209,7 +260,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
     const ready = new Set(), mirrored = new Set();
     let v = null;
     for (const [k, e] of Object.entries(index.tags)) {
-      const meta = e.key && metaOf(e.key);
+      const meta = !k.includes('~') && e.key && metaOf(e.key);     // the variants are turned the same way
       if (!meta) continue;
       const tag = k.slice(k.indexOf('/') + 1);
       ready.add(tag);
@@ -220,8 +271,9 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   }
 
   /** The answer for a picture; { status } when there is none. Never waits for one to be made */
-  async function get(id, tag) {
-    const e = entryOf(id, tag), meta = e?.key && metaOf(e.key);
+  async function get(id, tag, variant = '') {
+    askedFor(variant);
+    const e = entryOf(id, tag, variant), meta = e?.key && metaOf(e.key);
     if (meta) {
       const { stamp: _, ...rest } = meta;
       return { itemId: id, tag, ...rest };
@@ -245,8 +297,8 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   }
 
   /** { file, type, version } for one of the pictures: image (the nearest width), mask, or a background layer by its name */
-  function file(id, tag, what, width) {
-    const e = entryOf(id, tag), meta = e?.key && metaOf(e.key);
+  function file(id, tag, what, width, variant = '') {
+    const e = entryOf(id, tag, variant), meta = e?.key && metaOf(e.key);
     if (!meta || !(what === 'mask' || what === 'image' || meta.background.layers.some(l => l.name === what))) return null;
     let name = `${what}.webp`;
     if (what === 'mask') name = 'mask.png';
@@ -258,9 +310,9 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   return {
     list, get, mirrored, file, sweep, stop,
     changed: id => add(id, true),
-    status: () => ({ ...status, waiting: queue.length, pictures: Object.values(index.tags).filter(e => e.key).length, versions,
+    status: () => ({ ...status, waiting: queue.length, pictures: Object.entries(index.tags).filter(([k, e]) => e.key && !k.includes('~')).length, variants: kept().filter(Boolean), versions,
       pass: pass && { at: pass.at, running: pass.running, total: pass.total, done: pass.total - pass.left.size, failed: pass.failed, stopped: pass.stopped, error: pass.error } }),
   };
 }
 
-module.exports = { createMasks };
+module.exports = { createMasks, variantOf };

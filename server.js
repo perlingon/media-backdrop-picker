@@ -466,8 +466,9 @@ function previewOf(p) {
   return previews.get(p);
 }
 const okPath = p => typeof p === 'string' && (/^\/[\w.-]+$/.test(p) || /^https?:\/\/[^\s"'<>]+$/.test(p));
-function sendMask(req, res, u, id, tag, what) {
-  const found = masks.file(id, tag, what, parseInt(u.searchParams.get('width') || '0'));
+const variantIn = u => require('./masks').variantOf({ fade: u.searchParams.get('fade'), shift: u.searchParams.get('shift'), placement: u.searchParams.get('placement') });
+function sendMask(req, res, u, id, tag, what, variant) {
+  const found = masks.file(id, tag, what, parseInt(u.searchParams.get('width') || '0'), variant);
   if (!found) return false;
   // Med rätt version i adressen ändras svaret aldrig
   const fixed = u.searchParams.get('v') === found.version;
@@ -1272,8 +1273,10 @@ async function handlePlugin(req, res, u, p) {
     const tag = u.searchParams.get('tag') || '';
     if (!masks) return send(res, 404, { status: 'off' });
     if (!/^[\w-]+$/.test(tag)) return send(res, 400, { error: 'tag saknas' });
-    if (m[2] && sendMask(req, res, u, m[1], tag, m[2])) return;
-    const r = await masks.get(m[1], tag);
+    const variant = variantIn(u);
+    if (variant.error) return send(res, 400, { status: 'bad-request', error: variant.error });
+    if (m[2] && sendMask(req, res, u, m[1], tag, m[2], variant.name)) return;
+    const r = await masks.get(m[1], tag, variant.name);
     if (m[2] && !r.status) return send(res, 404, { status: 'none' });       // bakgrundslagret finns inte för den här bilden
     return send(res, r.status ? 404 : 200, r);
   }

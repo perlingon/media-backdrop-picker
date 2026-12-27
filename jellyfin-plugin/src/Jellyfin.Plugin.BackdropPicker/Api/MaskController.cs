@@ -39,11 +39,16 @@ public class MaskController : BackendController
     /// <summary>The decisions for one backdrop, and what there is to fetch.</summary>
     /// <param name="itemId">The item that owns the picture.</param>
     /// <param name="tag">Jellyfin's tag for the backdrop.</param>
+    /// <param name="fade">The sides to fade: left,bottom (the usual), left,right,bottom or none.</param>
+    /// <param name="shift">auto (the usual), or none for a picture that is not moved.</param>
+    /// <param name="placement">Where in the layout the picture goes: right.</param>
     [HttpGet("Mask/{itemId}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public Task GetOne([FromRoute] Guid itemId, [FromQuery] string? tag) => Picture(itemId, string.Empty, tag, null, null);
+    public Task GetOne([FromRoute] Guid itemId, [FromQuery] string? tag, [FromQuery] string? fade, [FromQuery] string? shift, [FromQuery] string? placement)
+        => Picture(itemId, string.Empty, tag, null, null, fade, shift, placement);
 
     /// <summary>One of the pictures: image (WebP with alpha), mask (PNG), or a background layer by its name.</summary>
     /// <param name="itemId">The item that owns the picture.</param>
@@ -51,21 +56,29 @@ public class MaskController : BackendController
     /// <param name="tag">Jellyfin's tag for the backdrop.</param>
     /// <param name="v">The version from <see cref="GetOne"/>; with it the answer may be kept for good.</param>
     /// <param name="width">For image: the width wanted. The nearest one that is at least as wide is sent.</param>
+    /// <param name="fade">The sides to fade: left,bottom (the usual), left,right,bottom or none.</param>
+    /// <param name="shift">auto (the usual), or none for a picture that is not moved.</param>
+    /// <param name="placement">Where in the layout the picture goes: right.</param>
     [HttpGet("Mask/{itemId}/{what:regex(^[[a-z]]{{1,20}}$)}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public Task GetPicture([FromRoute] Guid itemId, [FromRoute] string what, [FromQuery] string? tag, [FromQuery] string? v, [FromQuery] int? width)
-        => Picture(itemId, "/" + what, tag, v, width);
+    public Task GetPicture([FromRoute] Guid itemId, [FromRoute] string what, [FromQuery] string? tag, [FromQuery] string? v, [FromQuery] int? width, [FromQuery] string? fade, [FromQuery] string? shift, [FromQuery] string? placement)
+        => Picture(itemId, "/" + what, tag, v, width, fade, shift, placement);
 
-    private Task Picture(Guid itemId, string what, string? tag, string? v, int? width)
+    private Task Picture(Guid itemId, string what, string? tag, string? v, int? width, string? fade, string? shift, string? placement)
     {
-        if (tag is null || !IsPlain(tag) || (v is not null && !IsPlain(v)))
+        // The backend knows which values there are; here they only have to be harmless in an address
+        if (tag is null || !IsPlain(tag) || (v is not null && !IsPlain(v))
+            || new[] { fade?.Replace(",", string.Empty, StringComparison.Ordinal), shift, placement }.Any(x => !string.IsNullOrEmpty(x) && !IsPlain(x)))
         {
             return Fail(StatusCodes.Status400BadRequest, "bad-request");
         }
 
-        return Pass($"/plugin/mask/{itemId:N}{what}?tag={tag}" + (v is null ? string.Empty : $"&v={v}") + (width is null ? string.Empty : $"&width={width}"));
+        return Pass($"/plugin/mask/{itemId:N}{what}?tag={tag}" + (v is null ? string.Empty : $"&v={v}") + (width is null ? string.Empty : $"&width={width}")
+            + Option("fade", fade) + Option("shift", shift) + Option("placement", placement));
     }
+
+    private static string Option(string name, string? value) => string.IsNullOrEmpty(value) ? string.Empty : $"&{name}={value}";
 }
