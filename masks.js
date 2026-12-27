@@ -21,26 +21,33 @@ const KINDS = ['movie', 'series', 'season'];
 const VARIANT_KEPT = 60 * 864e5;
 const RETRY = 10 * 60e3;          // a picture that failed is left alone this long, whoever asks for it
 
-// The sides that can be faded so far, and what they are called in a variant's name; media-image-matcher makes the masks
-const FADES = { 'left,bottom': '', 'left,right,bottom': 'lrb', none: 'whole' };
+// The sides that can be faded so far for each placement, the usual ones first, and what they are called in a variant's
+// name; media-image-matcher makes the masks
+const FADES = {
+  right: { 'left,bottom': '', 'left,right,bottom': 'lrb', none: 'whole' },
+  center: { 'left,right': 'mid' },
+};
 const SIDES = ['left', 'right', 'top', 'bottom'];
 
 /** { name } for the variant that fade, shift and placement (as in the address, or null) ask for; { error } when it can't be made. '' = the usual one */
 function variantOf({ fade = null, shift = null, placement = null } = {}) {
-  if (placement && placement !== 'right') return { error: ['center', 'left'].includes(placement) ? `placement ${placement} is not made yet: only right` : 'placement must be right, center or left' };
+  const fades = FADES[placement || 'right'];
+  if (!fades) return { error: placement === 'left' ? 'placement left is not made yet: only right or center' : 'placement must be right, center or left' };
   if (shift && !['auto', 'none'].includes(shift)) return { error: 'shift must be auto or none' };
-  const sides = fade === 'all' ? SIDES : (fade || 'left,bottom').split(',').map(s => s.trim());
+  const sides = fade === 'all' ? SIDES : (fade || Object.keys(fades)[0]).split(',').map(s => s.trim());
   if (fade !== 'none' && !sides.every(s => SIDES.includes(s))) return { error: `fade must be none, all, or some of: ${SIDES.join(', ')}` };
   const sorted = fade === 'none' ? 'none' : SIDES.filter(s => sides.includes(s)).join(',');
-  if (!(sorted in FADES)) return { error: `fade ${sorted} is not made yet: only ${Object.keys(FADES).join(' or ')}` };
-  return { name: [FADES[sorted], shift === 'none' && 'still'].filter(Boolean).join('-') };
+  if (!(sorted in fades)) return { error: `fade ${sorted} is not made yet with placement ${placement || 'right'}: only ${Object.keys(fades).join(' or ')}` };
+  return { name: [fades[sorted], shift === 'none' && 'still'].filter(Boolean).join('-') };
 }
 /** What to ask media-image-matcher for. An older version ignores it, and leaves "asked" out of its answer */
 const askFor = variant => {
   const words = variant.split('-');
-  return { fade: Object.keys(FADES).find(f => FADES[f] && words.includes(FADES[f])) || 'left,bottom', shift: words.includes('still') ? 'none' : 'auto', placement: 'right' };
+  const { placement, fade } = CHOICES.find(c => c.name && words.includes(c.name)) || CHOICES[0];
+  return { fade, shift: words.includes('still') ? 'none' : 'auto', placement };
 };
-const NAMES = new Set(Object.keys(FADES).flatMap(fade => [variantOf({ fade }).name, variantOf({ fade, shift: 'none' }).name]));
+const CHOICES = Object.entries(FADES).flatMap(([placement, fades]) => Object.entries(fades).map(([fade, name]) => ({ placement, fade, name })));
+const NAMES = new Set(CHOICES.flatMap(({ name }) => [name, [name, 'still'].filter(Boolean).join('-')]));
 
 /** thumbs (thumbs.js): owns(item) = the title's thumb is one we make, settle(item) = make sure that owns() knows it */
 function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
@@ -103,8 +110,9 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
     const meta = {
       stamp: now, version: `${now}-${key.slice(0, 8)}${/^\w+-n(-|$)/.test(key) ? 'n' : ''}${variant && '-' + variant}`,
       rules: answer.rules, render: answer.render, recipe: answer.recipe,
-      ...(answer.asked && { fade: answer.asked.fade }),
+      ...(answer.asked && { fade: answer.asked.fade, placement: answer.asked.placement }),
       mirror: d.mirror, shift: d.shift, fill: d.fill, fadeRight: d.fade_right, solidLeft: d.solid_left, solidRight: d.solid_right,
+      ...(d.offset !== undefined && { offset: d.offset, solid: d.solid }),            // a picture in the middle
       widths: Object.keys(answer.images).map(Number).sort((a, b) => a - b),
       background: { layers: answer.background.layers.map(l => ({ name: l.name, blend: l.blend })), screen: answer.background.screen, picture: answer.background.picture, edges: answer.background.edges, client: answer.background.client },
     };

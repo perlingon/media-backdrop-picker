@@ -93,14 +93,21 @@ mediaservern ändras aldrig.
 
 | Parameter | Värden | Vad |
 |---|---|---|
-| `fade` | `left,bottom` (standard), `left,right,bottom`, `none` | Sidorna som tonas ut. Ordningen spelar ingen roll |
+| `fade` | `left,bottom` (standard), `left,right,bottom`, `none`; med `placement=center` bara `left,right`, som då är standard | Sidorna som tonas ut. Ordningen spelar ingen roll |
 | `shift` | `auto` (standard), `none` | Om bilden får flyttas |
-| `placement` | `right` (standard) | Var i layouten bilden ligger |
+| `placement` | `right` (standard), `center` | Var i layouten bilden ligger |
 
 Värden som inte finns eller inte är gjorda än ger 400 med `{ "status": "bad-request", "error": … }`. `fade` i svaret är sidorna som tonats, och saknas
-i äldre svar, som alltid är `left,bottom`. Speglingen är densamma i alla varianter. En variant räknas för hela biblioteket först när en
+i äldre svar, som alltid är `left,bottom`. Speglingen är densamma i alla varianter utom `center`, som aldrig speglas. En variant räknas för hela biblioteket först när en
 klient har frågat efter den, och städas bort när ingen gjort det på 60 dagar. Tills den finns är svaret `queued`, och klienten kan använda
 standardvarianten så länge.
+
+`placement=center` är för en bild mitt på en skärm som är bredare än bilden. Bilden fyller höjden, och svaret har två fält till:
+
+- `offset`: hur långt klienten flyttar bilden från skärmens mitt, i andelar av bildens bredd, positivt åt höger. Räknat för en 21:9-skärm.
+- `solid`: `{ "left" | "right": "#rrggbb" }`, sidor som är en enda färg. Klienten fortsätter färgen från bilden till skärmens kant.
+
+Lagret heter då `sides`. `background.edges` är för den vanliga placeringen och behövs inte.
 
 `/plugin/recipe` är `background.json` från media-image-matchers `GET /recipe`, för klienter som bakar bakgrunden själva när
 ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>"`. Hålls i 5 minuter; 503 om matchern aldrig svarat.

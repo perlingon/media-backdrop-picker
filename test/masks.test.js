@@ -21,8 +21,9 @@ before(async () => {
       if (answers[body.fade] === 'fail') return reply(500, { error: 'nope' });
       if (answers[picture] === 'fail') return reply(500, { error: 'nope' });
       if (answers[picture] === 'tall') return reply(200, { ...versions, unsupported: 'not 16:9' });
-      const how = old ? {} : { asked: { fade: (body.fade || 'left,bottom').split(',').filter(s => s !== 'none'), shift: body.shift || 'auto', placement: 'right' } };
-      reply(200, { ...versions, ...how, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false },
+      const how = old ? {} : { asked: { fade: (body.fade || 'left,bottom').split(',').filter(s => s !== 'none'), shift: body.shift || 'auto', placement: body.placement || 'right' } };
+      const middle = body.placement === 'center' ? { mirror: false, shift: 0, fill: 'none', offset: -.1, solid: { left: '#102030' } } : {};
+      reply(200, { ...versions, ...how, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false, ...middle },
         mask: b64('mask of ' + picture), images: { 1280: b64('small ' + picture + (body.fade ? ' ' + body.fade : '')), 1920: b64('large ' + picture) },
         background: { layers: [{ name: 'tiles', blend: [['overlay', 1]], image: b64('tiles') }], screen: { left: .24, top: 0, width: .69, height: .74 }, picture: { left: .54, top: 0, width: .41, height: .44 }, edges: {}, client: {} } });
     });
@@ -193,8 +194,10 @@ test('what fade, shift and placement ask for', () => {
   assert.equal(name('bottom,right,left'), 'lrb');
   assert.equal(name('none', 'none'), 'whole-still');
   assert.equal(name(null, 'none'), 'still');
+  assert.equal(name(null, null, 'center'), 'mid');
+  assert.equal(name('right,left', 'none', 'center'), 'mid-still');
   for (const [wrong, words] of [[{ fade: 'all' }, /not made yet/], [{ fade: 'left,right' }, /not made yet/], [{ fade: 'up' }, /must be/],
-    [{ shift: 'up' }, /must be/], [{ placement: 'center' }, /not made yet/], [{ placement: 'up' }, /must be/]]) assert.match(variantOf(wrong).error, words);
+    [{ shift: 'up' }, /must be/], [{ placement: 'left' }, /not made yet/], [{ placement: 'center', fade: 'left,bottom' }, /not made yet/], [{ placement: 'up' }, /must be/]]) assert.match(variantOf(wrong).error, words);
 });
 
 test('a variant is made once somebody asks, and then for the whole library', async () => {
@@ -215,6 +218,16 @@ test('a variant is made once somebody asks, and then for the whole library', asy
   await idle(later);
   assert.equal((await later.sweep()).queued, 0);
   assert.equal(later.status().pictures, 4);
+});
+
+test('a picture in the middle comes with its place and its solid sides', async () => {
+  await masks.get('a1', 't1'); await idle(masks);
+  await masks.get('a1', 't1', 'mid'); await idle(masks);
+  assert.ok(asked.some(a => a.picture === 'left cat' && a.fade === 'left,right' && a.shift === 'auto'));
+  const r = await masks.get('a1', 't1', 'mid'), usual = await masks.get('a1', 't1');
+  assert.deepEqual([r.placement, r.fade, r.mirror, r.offset, r.solid], ['center', ['left', 'right'], false, -.1, { left: '#102030' }]);
+  assert.deepEqual([usual.mirror, 'offset' in usual], [true, false]);
+  assert.deepEqual(masks.list().mirrored, ['t1']);          // the cards are turned as before
 });
 
 test('a title that may not be mirrored keeps that in its variants', async () => {
