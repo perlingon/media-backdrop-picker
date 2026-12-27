@@ -88,11 +88,12 @@ async function runWarm() {
 const delBackdrop = (id, i) => media.deleteImage(id, 'Backdrop', i);
 const download = (id, p, size) => media.addImageFromUrl(id, 'Backdrop', tmdbImg(p, size));
 
-let itemsCache = null, itemsAt = 0;
+let itemsCache = null, itemsAt = 0, itemsById = new Map();
 async function getItems(force) {
   if (!force && itemsCache && Date.now() - itemsAt < 10 * 60e3) return itemsCache;
   itemsCache = (await media.listItems({ kinds: ['movie', 'series'] }))
     .map(i => ({ id: i.id, name: i.name, year: i.year, type: i.type, tmdb: i.providerIds.tmdb || null, added: i.added || null, tag: i.backdropTags?.[0] || null }));
+  itemsById = new Map(itemsCache.map(i => [i.id, i]));
   itemsAt = Date.now();
   return itemsCache;
 }
@@ -230,7 +231,7 @@ async function writePaths(it, paths) {
   } catch {}
   await refreshCache(it.id);
   itemsAt = 0;                                        // listan ska få bildens nya tagg
-  masks?.changed(it.id);
+  imagesChanged(it.id);
   return { status: 'ok', paths };
 }
 
@@ -266,11 +267,24 @@ async function logosOf(item) {
   ];
   return { englishName: d.title || d.name || null, originalName: d.original_title || d.original_name || null, originalLanguage: d.original_language || null, candidates };
 }
-const logos = require('./logos').createLogos({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR, find: logosOf });
+const logos = require('./logos').createLogos({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR, find: logosOf, changed: id => bakes.changed(id) });
+const bakes = require('./bakes').createBakes({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR, sources: logos.bakeSources });
 
 // ---------- Färdiga bilder och masker till klienterna (masks.js) ----------
 const masks = process.env.MASKS === '0' ? null
-  : require('./masks').createMasks({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR });
+  : require('./masks').createMasks({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR,
+    thumbs: { owns: item => thumbs.owns(item), settle: item => thumbs.settle(item) } });
+
+// ---------- Thumbs av backdrop och logotyp (thumbs.js) ----------
+const thumbs = require('./thumbs').createThumbs({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR, finished: id => isFinished(id),
+  logoOf: async item => {
+    await bakes.make(item.id);
+    const f = bakes.file(item.id, 'dark');                  // media-image-matcher vänder den själv på ljusa bilder
+    return f && { version: f.version, data: fs.readFileSync(f.file) };
+  },
+  ...(masks && { mirrored: masks.mirrored }), written: id => { itemsAt = 0; masks?.changed(id); } });
+/** Bilderna till en titel har ändrats: masken och thumben räknas om om de behöver det */
+const imagesChanged = id => { masks?.changed(id); thumbs.changed(id); };
 
 // ---------- Bakgrundsjobb per titel ----------
 const busy = new Set(), lastResult = {};
@@ -279,7 +293,7 @@ function startJob(it, fn) {
   busy.add(it.id);
   fn().then(r => { lastResult[it.id] = { ...r, at: Date.now() }; })
     .catch(e => { console.error(it.name, e.message); lastResult[it.id] = { status: 'error', error: e.message, at: Date.now() }; })
-    .finally(() => busy.delete(it.id));
+    .finally(() => { busy.delete(it.id); thumbs.changed(it.id); });
   return true;
 }
 
@@ -326,7 +340,7 @@ async function runBatch() {
   console.log(`Batch klar: ${job.done}/${job.total}`);
 }
 
-// ---------- Skanna: backdrops till nya titlar, sedan logotyper, sedan masker ----------
+// ---------- Skanna: backdrops till nya titlar, sedan logotyper, masker och thumbs ----------
 let scan = { running: false, phase: null, stopped: false, error: null, finished: null };
 async function runScan() {
   if (scan.running) return;
@@ -335,7 +349,9 @@ async function runScan() {
     await runBatch();
     while (job.running) await sleep(1000);                       // en körning som redan var igång
     if (!mine.stopped) { mine.phase = 'logos'; await logos.run(); while (logos.job().running) await sleep(1000); mine.error = logos.job().error; }
+    if (!mine.stopped) { mine.phase = 'bakes'; await bakes.run([...logos.lines.keys()]); mine.error ||= bakes.job().error; }
     if (!mine.stopped && masks) { mine.phase = 'masks'; await masks.sweep(); while (!mine.stopped && masks.status().pass?.running) await sleep(1000); }
+    if (!mine.stopped && thumbs.active()) { mine.phase = 'thumbs'; await thumbs.run(); while (thumbs.job().running) await sleep(1000); mine.error ||= thumbs.job().error; }
   } catch (e) { mine.error = e.message; console.error('skanning', e.message); }
   mine.running = false; mine.phase = null; mine.finished = Date.now();
 }
@@ -343,10 +359,20 @@ function stopScan() {
   scan.stopped = true;
   if (scan.phase === 'backdrops') job.stopped = true;
   if (scan.phase === 'logos') logos.stop();
+  if (scan.phase === 'bakes') bakes.stop();
   if (scan.phase === 'masks') masks?.stop();
+  if (scan.phase === 'thumbs') thumbs.stop();
+}
+/** Den schemalagda uppgiften i Jellyfin: masker, och sedan de thumbs som saknas eller blivit gamla */
+async function masksThenThumbs() {
+  await getItems().catch(() => {});                   // thumbs behöver veta vilka titlar som är klara
+  await masks?.sweep();
+  while (masks?.status().pass?.running) await sleep(1000);
+  if (masks?.status().pass?.stopped || !thumbs.active()) return;
+  await thumbs.run();
 }
 function scanStatus() {
-  const p = { backdrops: job, logos: logos.job(), masks: masks?.status().pass }[scan.phase];
+  const p = { backdrops: job, logos: logos.job(), bakes: bakes.job(), masks: masks?.status().pass, thumbs: thumbs.job() }[scan.phase];
   return { ...scan, done: p?.done || 0, total: p?.total || 0, last: scan.finished || Math.max(0, ...[...logos.lines.values()].map(l => l.at || 0)) || null };
 }
 
@@ -360,6 +386,20 @@ function stateOf(it, backdrop, line, reviewed) {
   if (logos.choices[it.id]) return 'done';
   if (line.status === 'change' || line.status === 'new') return 'new';
   return (line.status === 'none' && line.current) || (backdrop === 'none' && !reviewed) ? 'help' : 'done';
+}
+/** Som load, men läser bara om filen när den ändrats. Svaret delas och får inte ändras */
+const peeked = new Map();
+function peek(f) {
+  const at = fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs;
+  if (peeked.get(f)?.at !== at || !at) peeked.set(f, { at, data: load(f) });
+  return peeked.get(f).data;
+}
+/** Är allt avgjort för titeln? Den räknas som klar i Översikt, och bilderna håller inte på att bytas */
+function isFinished(id) {
+  const it = itemsById.get(id);
+  if (!it || busy.has(id)) return false;
+  const rev = peek(REVF), state = peek(STATE);
+  return stateOf(it, state[id] === 'none' ? 'none' : needsWork(it, state, peek(OVRF), rev) ? 'pending' : 'done', logos.lines.get(id), !!rev[id]) === 'done';
 }
 async function titles() {
   const state = load(STATE), ovr = load(OVRF), rev = load(REVF), later = load(LATERF);
@@ -376,7 +416,7 @@ function chooseBackdrop(it, p) {
 }
 const setReviewed = (id, on) => { const rev = load(REVF); if (on) rev[id] = rev[id] || new Date().toISOString(); else delete rev[id]; save(REVF, rev); };
 /** Jellyfin kan ge backdropen en ny tagg när en annan bild sparas */
-const rewritten = id => { itemsAt = 0; masks?.changed(id); };
+const rewritten = id => { itemsAt = 0; imagesChanged(id); };
 /** "Ta den": logotypen sparas, en annan backdrop läggs först om en valts, och titeln är klar */
 async function takeTitle(it, { logo, backdrop }) {
   if (backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
@@ -397,6 +437,7 @@ async function takeTitle(it, { logo, backdrop }) {
 async function undoTitle(it) {
   const done = load(DONEF), d = done[it.id];
   if (d?.backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
+  await thumbs.undo(it.id);
   await logos.undo(it.id);
   rewritten(it.id);
   if (d?.backdrop) {
@@ -435,6 +476,30 @@ function sendMask(req, res, u, id, tag, what) {
     'Cache-Control': fixed ? 'private, max-age=31536000, immutable' : 'private, no-cache' });
   res.end(body);
   return true;
+}
+
+// ---------- Logotyperna andra tjänster frågar efter: main, dark (för mörk bakgrund) och light (för ljus) ----------
+async function logosFor(id) {
+  const item = await media.getItem(id);
+  if (!item || !['movie', 'series'].includes(item.kind)) return [404, { status: 'unsupported' }];
+  const b = logos.lines.has(id) ? await bakes.make(id) : null, tag = item.imageTags.Logo || null;
+  const baked = b?.version ? { version: b.version, width: b.width, height: b.height } : null;
+  return [200, { itemId: id, main: tag && { version: tag }, dark: baked, light: baked }];
+}
+async function sendLogo(req, res, u, id, what) {
+  let found = null;
+  if (what === 'main') {
+    const tag = (await media.getItem(id))?.imageTags.Logo, r = tag && await media.fetchImage(id, 'Logo', 0, { tag });
+    if (r?.ok) found = { version: tag, type: r.headers.get('content-type') || 'image/png', body: Buffer.from(await r.arrayBuffer()) };
+  } else {
+    const f = bakes.file(id, what);
+    if (f) found = { version: f.version, type: 'image/png', body: fs.readFileSync(f.file) };
+  }
+  if (!found) return send(res, 404, { status: 'none' });
+  // Med rätt version i adressen ändras svaret aldrig
+  res.writeHead(200, { 'Content-Type': found.type, 'Content-Length': found.body.length, ETag: `"${found.version}-${what}"`,
+    'Cache-Control': u.searchParams.get('v') === found.version ? 'private, max-age=31536000, immutable' : 'private, no-cache' });
+  res.end(found.body);
 }
 
 // ---------- Återställ val för titlar markerade som klara ----------
@@ -1122,6 +1187,7 @@ async function checkItem(id, dry) {
 function startCheck(id, dry) {
   if (!checkJobs.has(id)) checkJobs.set(id, Promise.all([checkItem(id, dry), dry ? null : logos.check(id).catch(e => ({ status: 'error', error: e.message }))])
     .then(([r, logo]) => ({ ...r, ...(logo && logo.status !== 'none' && { logo }) }))
+    .then(r => { if (!dry) thumbs.changed(id); return r; })
     .then(r => (checkResults[id] = { ...r, at: Date.now() }))
     .catch(e => (checkResults[id] = { status: 'error', error: e.message, at: Date.now() }))
     .finally(() => checkJobs.delete(id)));
@@ -1211,6 +1277,8 @@ async function handlePlugin(req, res, u, p) {
     if (m[2] && !r.status) return send(res, 404, { status: 'none' });       // bakgrundslagret finns inte för den här bilden
     return send(res, r.status ? 404 : 200, r);
   }
+  m = p.match(/^\/plugin\/logo\/([0-9a-f]+)(?:\/(main|dark|light))?$/);
+  if (m && req.method === 'GET') return m[2] ? sendLogo(req, res, u, m[1], m[2]) : send(res, ...await logosFor(m[1]));
   m = p.match(/^\/plugin\/new\/([0-9a-f]+)$/);
   if (m && req.method === 'POST') return send(res, 200, await newItem(m[1]));
   if (m && req.method === 'GET') return send(res, lastResult[m[1]] ? 200 : 404, lastResult[m[1]] || { error: 'inget resultat ännu' });
@@ -1314,9 +1382,11 @@ http.createServer(async (req, res) => {
     if (p === '/api/status') return send(res, 200, { ...job, warm });
     if (p === '/api/warm' && req.method === 'POST') { runWarm(); return send(res, 202, { started: true }); }
     if (p === '/api/run' && req.method === 'POST') { runBatch(); return send(res, 202, { started: true }); }
-    if (p === '/api/masks/run' && req.method === 'POST') { masks?.sweep(); return send(res, 202, { started: !!masks }); }
+    if (p === '/api/masks/run' && req.method === 'POST') { masksThenThumbs(); return send(res, 202, { started: !!masks }); }
     if (p === '/api/masks/stop' && req.method === 'POST') { masks?.stop(); return send(res, 202, { stopped: !!masks }); }
     if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
+    if (p === '/api/thumbs' && req.method === 'GET') return send(res, 200, thumbs.status());
+    if (p === '/api/thumbs/settings' && req.method === 'POST') return send(res, 200, thumbs.change(await readBody(req)));
     if (p === '/api/logos' && req.method === 'GET') return send(res, 200, logos.list());
     if (p === '/api/logos/run' && req.method === 'POST') { logos.run(); return send(res, 202, { started: true }); }
     if (p === '/api/logos/stop' && req.method === 'POST') { logos.stop(); return send(res, 202, { stopped: true }); }

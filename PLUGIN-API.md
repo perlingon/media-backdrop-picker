@@ -16,6 +16,8 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `GET /plugin/recipe` | Receptet för skärmbakgrunden (`background.json` från media-image-matcher) |
 | `GET /plugin/mask/:itemId?tag=` | Beslutet och skärmbakgrunden för en backdrop |
 | `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=` | En av bilderna |
+| `GET /plugin/logo/:itemId` | Vilka logotyper en film eller serie har (se Tre logotyper) |
+| `GET /plugin/logo/:itemId/{main,dark,light}?v=` | En av dem |
 
 ## UI:t via Jellyfin
 
@@ -91,7 +93,8 @@ mediaservern ändras aldrig.
 ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>"`. Hålls i 5 minuter; 503 om matchern aldrig svarat.
 
 `/plugin/masks` svarar `{ rules, ready, mirrored }` med taggar, så att klienten i förväg vet vilka bilder som är speglade.
-En titel med egen thumb speglas inte, eftersom korten visar thumben.
+En titel med egen thumb speglas inte, eftersom korten visar thumben. Thumbs som backdrop-picker gjort räknas inte som egna:
+de ritas på den redan speglade backdropen, så en klient ska aldrig spegla en thumb.
 
 Köas när en klient frågar, när backdrop-picker skrivit nya bilder, när en ny titel lagts till, och av den schemalagda
 uppgiften "Generate masks and backgrounds" i Jellyfin (allt som saknas eller har en äldre version av reglerna).
@@ -99,6 +102,20 @@ Nattkörningen (`/api/run`) går inte längre igenom hela biblioteket efter mask
 `POST /api/masks/run` startar en genomgång, `POST /api/masks/stop` lämnar resten till nästa gång och `GET /api/masks`
 visar läget, med genomgången i `pass`: `{ at, running, total, done, failed, stopped, error }`. Sparas i
 `DATA_DIR/masks/` och städas när bilden inte längre används.
+
+## Tre logotyper (`/plugin/logo`)
+
+`{ "itemId", "main": { version } | null, "dark": { version, width, height } | null, "light": samma | null }`
+
+- `main` är titelns huvudlogotyp, den som ligger i mediaservern. Den kan ha färg. För detaljsidor och stora posters.
+- `dark` ska ligga på mörk bakgrund (logotypen är ljus) och `light` på ljus. De har en ton och är till för små storlekar och för
+  att bakas in i bilder. PNG utan tom kant.
+- `dark` och `light` görs av huvudlogotypen om den är i gråskala eller en enda färg utan skugga, annars av den bästa sådana på samma
+  språk eller med samma text. Finns ingen är båda `null`: använd `main`.
+- Skicka `version` som `v`, så kan bilden cachas för alltid. För säsonger och avsnitt frågar man med seriens id.
+
+De görs när en logotyp sökts, valts eller ångrats, i skanningen och när någon frågar. De sparas i `DATA_DIR/logos/baked/` och rör
+aldrig mediaservern. Reglerna står i `bakeable` i `logos.js`.
 
 ## Slumpade bilder (`/api/samples`)
 
@@ -110,12 +127,12 @@ med `logo.id`, typen `Logo` och `logo.tag`.
 
 ## Logotyper (`/api/logos`)
 
-Förslag på titellogotyper. Sökningen skriver inget till mediaservern, det gör bara `take` och `undo` nedan. Kräver `POST /logo` och
-`POST /logo/crop` i media-image-matcher.
+Förslag på titellogotyper. Sökningen skriver inget till mediaservern, det gör bara `take` och `undo` nedan. Kräver `POST /logo`,
+`/logo/crop` och `/logo/bake` i media-image-matcher.
 
 - `GET /api/logos` – inställningar, läget för sökningen och en rad per titel (`status`: `change`, `new`, `same` eller `none`)
 - `POST /api/logos/run`, `/stop` – söker efter logotyper för titlar som saknar svar, eller vars svar är äldre än 30 dagar
-- `POST /api/logos/settings` – `{ mono, shape: wide|none|tall, minWidth, minHeight }`. Förslagen väljs om direkt, utan ny sökning
+- `POST /api/logos/settings` – `{ colour: few|none|mono, shape: wide|none|tall, minWidth, minHeight }`. Förslagen väljs om direkt, utan ny sökning
 - `GET /api/logos/:id` – alla kandidater i ordning, med varför någon valts bort. `POST` söker igen
 
 - `GET /api/logos/:id/crop/:key` – en av kandidaterna utan tom kant, som PNG. Det är den filen som sparas
@@ -126,12 +143,25 @@ Titlarna i Översikt och Förslag:
 - `POST /api/title/:id/take` – `{ logo, backdrop }`, båda valfria. `logo` är en kandidats `key`, `null` för ingen logotyp eller `"current"`.
   `backdrop` är en TMDB-sökväg, en URL eller `"auto"`. Den gamla logotypen sparas i `DATA_DIR/logos/backup/`, och titeln blir klar
 - `POST /api/title/:id/undo` – tillbaka till det som gällde före `take`. `POST /api/title/:id/later` lägger titeln sist i Förslag
-- `POST /api/scan`, `DELETE`, `GET` – startar, stoppar och följer backdrops till nya titlar, sedan logotyper, sedan masker
+- `POST /api/scan`, `DELETE`, `GET` – startar, stoppar och följer backdrops till nya titlar, sedan logotyper, enfärgade logotyper, masker och thumbs
 - `POST /api/preview` `{ path }` – masken och bakgrunden för en bild som inte ligger i mediaservern. `GET /api/mask/:id?tag=` för den som gör det
 
 `/plugin/check` lägger också tillbaka en vald logotyp om mediaservern har bytt eller tagit bort den.
 
 Svaren sparas i `DATA_DIR/logos/`. Reglerna för valet står i `logos.js`.
+
+## Thumbs
+
+`thumbs.js` låter media-image-matcher (`POST /thumb`) rita en 16:9-bild av backdropen och logotypen (den enfärgade om den finns) och sparar den som titelns
+Thumb i Jellyfin. Bara filmer och serier som är klara i Översikt och har en logotyp får en. Den görs om när backdropen,
+logotypen, speglingen eller reglerna ändras.
+
+- `GET /api/thumbs` svarar `{ mode, backdrop, made, job }`. `POST /api/thumbs/settings` med
+  `{ "mode": "off" | "missing" | "prefer", "backdrop": "chosen" | "other" }`. `other` är titelns andra backdrop, om den har fler än en.
+- Läget säger hur det ska vara: `off` (från början) ger inga genererade, `missing` bara där en thumb saknas, `prefer` även i
+  stället för andra. Byts läget kommer de gamla tillbaka där det behövs. För hela biblioteket sker det vid nästa skanning, eller efter
+  uppgiften "Generate masks and backgrounds".
+- Thumben som byts ut sparas i `DATA_DIR/thumbs/backup/`. Ångra på titeln lägger tillbaka den.
 
 ## Adaptern
 

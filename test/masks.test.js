@@ -98,6 +98,18 @@ test('a title with its own thumb is not mirrored, also when the thumb came later
   assert.match(r.version, /n$/);
 });
 
+test('a thumb we make ourselves does not stop the mirroring', async () => {
+  items.a1.imageTags = { Thumb: 'x' };
+  await masks.sweep(); await idle(masks);
+  assert.equal(await masks.mirrored(items.a1, 't1'), false);
+  const settled = [];
+  masks = createMasks({ media, matcher: url, dir, log: quiet, thumbs: { owns: i => i.id === 'a1', settle: async i => { settled.push(i.id); } } });
+  assert.equal(await masks.mirrored(items.a1, 't1'), null);
+  await idle(masks);
+  assert.equal(await masks.mirrored(items.a1, 't1'), true);
+  assert.ok(settled.includes('a1'));
+});
+
 test('new rules: the old answer is used until the new one is ready', async () => {
   await masks.sweep(); await idle(masks);
   versions = { rules: 2, render: 1, recipe: 1 };

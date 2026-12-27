@@ -19,7 +19,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.7.0: GET /BackdropPicker/Recipe gives clients the recipe the screen backgrounds are baked with.",
+  "changelog": "0.8.0: GET /BackdropPicker/Recipe gives clients the recipe the screen backgrounds are baked with.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "thumbnail.png",

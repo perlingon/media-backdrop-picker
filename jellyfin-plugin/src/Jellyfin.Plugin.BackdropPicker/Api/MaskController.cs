@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -14,23 +13,12 @@ namespace Jellyfin.Plugin.BackdropPicker.Api;
 [ApiController]
 [Route("BackdropPicker")]
 [Authorize]
-public partial class MaskController : ControllerBase
+public class MaskController : BackendController
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
-    private static readonly string[] PassedHeaders = { "Cache-Control", "ETag" };
-
-    private readonly PickerClient _client;
-    private readonly ILogger<MaskController> _logger;
-
     public MaskController(PickerClient client, ILogger<MaskController> logger)
+        : base(client, logger)
     {
-        _client = client;
-        _logger = logger;
     }
-
-    // Goes into the backend's address, so nothing but what tags and versions are made of
-    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,100}$")]
-    private static partial Regex Plain();
 
     /// <summary>The tags of every finished backdrop, and which of them are mirrored.</summary>
     [HttpGet("Masks")]
@@ -73,79 +61,11 @@ public partial class MaskController : ControllerBase
 
     private Task Picture(Guid itemId, string what, string? tag, string? v, int? width)
     {
-        if (tag is null || !Plain().IsMatch(tag) || (v is not null && !Plain().IsMatch(v)))
+        if (tag is null || !IsPlain(tag) || (v is not null && !IsPlain(v)))
         {
             return Fail(StatusCodes.Status400BadRequest, "bad-request");
         }
 
         return Pass($"/plugin/mask/{itemId:N}{what}?tag={tag}" + (v is null ? string.Empty : $"&v={v}") + (width is null ? string.Empty : $"&width={width}"));
-    }
-
-    private async Task Pass(string path)
-    {
-        if (!PickerClient.IsConfigured)
-        {
-            await Fail(StatusCodes.Status503ServiceUnavailable, "not-configured").ConfigureAwait(false);
-            return;
-        }
-
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
-        cts.CancelAfter(Timeout);
-        try
-        {
-            using var req = _client.Request(HttpMethod.Get, path);
-            using var upstream = await _client.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-            var status = (int)upstream.StatusCode;
-            if (status is not (StatusCodes.Status200OK or StatusCodes.Status400BadRequest or StatusCodes.Status404NotFound))
-            {
-                // A wrong key must not look like the client's own sign-in being refused
-                _logger.LogWarning("Backdrop picker: {Path} answered {Status}", path, status);
-                await Fail(StatusCodes.Status503ServiceUnavailable, "backend-error").ConfigureAwait(false);
-                return;
-            }
-
-            foreach (var h in PassedHeaders)
-            {
-                if (upstream.Headers.TryGetValues(h, out var values))
-                {
-                    Response.Headers[h] = values.ToArray();
-                }
-            }
-
-            if (status == StatusCodes.Status200OK && upstream.Headers.ETag is { } etag && Request.Headers.IfNoneMatch.Contains(etag.ToString()))
-            {
-                Response.StatusCode = StatusCodes.Status304NotModified;
-                return;
-            }
-
-            Response.StatusCode = status;
-            Response.ContentType = upstream.Content.Headers.ContentType?.ToString();
-            Response.ContentLength = upstream.Content.Headers.ContentLength;
-            await upstream.Content.CopyToAsync(Response.Body, cts.Token).ConfigureAwait(false);
-        }
-        catch (Exception e) when (!HttpContext.RequestAborted.IsCancellationRequested)
-        {
-            _logger.LogWarning("Backdrop picker: {Path} failed: {Message}", path, e.Message);
-            if (!Response.HasStarted)
-            {
-                await Fail(StatusCodes.Status503ServiceUnavailable, "backend-down").ConfigureAwait(false);
-            }
-            else
-            {
-                HttpContext.Abort();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The client went away
-        }
-    }
-
-    private Task Fail(int code, string status)
-    {
-        Response.Clear();
-        Response.StatusCode = code;
-        Response.Headers.CacheControl = "no-store";
-        return Response.WriteAsJsonAsync(new { status });
     }
 }

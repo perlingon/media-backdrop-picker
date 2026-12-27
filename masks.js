@@ -15,7 +15,8 @@ const WIDTHS = [1280, 1920];
 const KINDS = ['movie', 'series', 'season'];
 const RETRY = 10 * 60e3;          // a picture that failed is left alone this long, whoever asks for it
 
-function createMasks({ media, matcher, dir, log = console }) {
+/** thumbs (thumbs.js): owns(item) = the title's thumb is one we make, settle(item) = make sure that owns() knows it */
+function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   const ROOT = path.join(dir, 'masks'), INDEX = path.join(ROOT, 'index.json');
   fs.mkdirSync(ROOT, { recursive: true });
   let index;
@@ -44,7 +45,8 @@ function createMasks({ media, matcher, dir, log = console }) {
   }
   const at = (id, tag) => `${id}/${tag}`;
   const entryOf = (id, tag) => index.tags[at(id, tag)] || null;
-  const lockedOf = item => !!item.imageTags?.Thumb;      // cards show the thumb, which can't be mirrored along with it
+  // Cards show the thumb, which can't be mirrored along with the backdrop, unless we make it ourselves
+  const lockedOf = item => !!item.imageTags?.Thumb && !thumbs?.owns(item);
 
   function isDone(item, tag, now) {
     const e = entryOf(item.id, tag);
@@ -109,6 +111,7 @@ function createMasks({ media, matcher, dir, log = console }) {
     for (const k of Object.keys(index.tags)) if (k.startsWith(id + '/') && !wanted.has(k)) { delete index.tags[k]; gone = true; }
     if (gone) saveIndex();
     if (!item || !KINDS.includes(item.kind)) return;
+    await thumbs?.settle(item);
     const now = stamp(await currentVersions());
     for (const [i, tag] of item.backdropTags.entries()) {
       if (isDone(item, tag, now)) continue;
@@ -176,6 +179,7 @@ function createMasks({ media, matcher, dir, log = console }) {
     for (const s of titles.filter(t => t.kind === 'series')) {
       try { items.push(...await media.listItems({ seriesId: s.id })); } catch (e) { complete = false; log.error(`masks, seasons of ${s.id}: ${e.message}`); }
     }
+    for (const it of titles) await thumbs?.settle(it).catch(e => log.error(`masks, thumb of ${it.id}: ${e.message}`));
     const todo = items.filter(it => it.backdropTags.some(t => !isDone(it, t, now)));
     // Never clear anything on a list that could be cut short
     if (complete && titles.length) {
@@ -231,6 +235,15 @@ function createMasks({ media, matcher, dir, log = console }) {
     return { status: 'queued' };
   }
 
+  /** Whether a backdrop is shown mirrored, by the current rules. null = not known yet, and is being worked out */
+  async function mirrored(item, tag) {
+    const e = entryOf(item.id, tag);
+    if (isDone(item, tag, stamp(await currentVersions()))) return !!(e.key && metaOf(e.key).mirror);
+    if (e?.error && e.locked === lockedOf(item) && Date.now() - e.at < RETRY) return false;
+    add(item.id, true);
+    return null;
+  }
+
   /** { file, type, version } for one of the pictures: image (the nearest width), mask, or a background layer by its name */
   function file(id, tag, what, width) {
     const e = entryOf(id, tag), meta = e?.key && metaOf(e.key);
@@ -243,7 +256,7 @@ function createMasks({ media, matcher, dir, log = console }) {
   }
 
   return {
-    list, get, file, sweep, stop,
+    list, get, mirrored, file, sweep, stop,
     changed: id => add(id, true),
     status: () => ({ ...status, waiting: queue.length, pictures: Object.values(index.tags).filter(e => e.key).length, versions,
       pass: pass && { at: pass.at, running: pass.running, total: pass.total, done: pass.total - pass.left.size, failed: pass.failed, stopped: pass.stopped, error: pass.error } }),
