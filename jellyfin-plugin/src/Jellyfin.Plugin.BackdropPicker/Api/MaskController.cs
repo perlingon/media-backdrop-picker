@@ -26,6 +26,16 @@ public class MaskController : BackendController
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public Task GetAll() => Pass("/plugin/masks");
 
+    /// <summary>
+    /// The recipe the screen backgrounds are baked with, for clients that bake one themselves when there is no
+    /// finished one, so that there is a single recipe.
+    /// </summary>
+    [HttpGet("Recipe")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task GetRecipe() => Pass("/plugin/recipe");
+
     /// <summary>The decisions for one backdrop, and what there is to fetch.</summary>
     /// <param name="itemId">The item that owns the picture.</param>
     /// <param name="tag">Jellyfin's tag for the backdrop.</param>

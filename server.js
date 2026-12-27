@@ -1259,6 +1259,13 @@ async function handlePlugin(req, res, u, p) {
     const r = await pluginImages(m[2], type, u.searchParams.get('count'));
     return send(res, r.code, r.body);
   }
+  if (p === '/plugin/recipe' && req.method === 'GET') {
+    if (!masks) return send(res, 404, { status: 'off' });
+    const r = await recipe();
+    if (!r) return send(res, 503, { status: 'matcher-down' });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ETag: `"recipe-${r.version}"` });
+    return res.end(r.body);
+  }
   if (p === '/plugin/masks' && req.method === 'GET') return masks ? send(res, 200, masks.list()) : send(res, 404, { status: 'off' });
   m = p.match(/^\/plugin\/mask\/([0-9a-f]+)(?:\/([a-z]{1,20}))?$/);
   if (m && req.method === 'GET') {
@@ -1283,6 +1290,23 @@ async function handlePlugin(req, res, u, p) {
   }
   if (m && req.method === 'GET') return send(res, checkResults[m[1]] ? 200 : 404, checkResults[m[1]] || { error: 'ingen kontroll ännu' });
   send(res, 404, { error: 'not found' });
+}
+
+// The background recipe from media-image-matcher (GET /recipe), for clients that bake the background
+// themselves when there is no finished one. Kept for 5 minutes; the last one is used while the matcher is away
+let recipeCache = null;
+async function recipe() {
+  if (recipeCache && Date.now() - recipeCache.at < 5 * 60 * 1000) return recipeCache;
+  try {
+    const r = await fetch(MATCHER + '/recipe', { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const body = await r.text();
+    recipeCache = { at: Date.now(), body, version: JSON.parse(body).recipe ?? 0 };
+  } catch (e) {
+    console.log(`[masker] receptet kunde inte hämtas: ${e.message}`);
+    if (recipeCache) recipeCache.at = Date.now() - 4 * 60 * 1000;   // försöker igen om en minut
+  }
+  return recipeCache;
 }
 
 // ---------- HTTP ----------

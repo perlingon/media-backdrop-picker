@@ -13,6 +13,7 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `POST /plugin/new/:itemId` | Ny titel: väljer backdrops direkt i bakgrunden (se nedan). `{ status, kind }` |
 | `GET /plugin/new/:itemId` | Resultatet av senaste jobbet för titeln |
 | `GET /plugin/masks` | Alla färdiga masker (se Masker) |
+| `GET /plugin/recipe` | Receptet för skärmbakgrunden (`background.json` från media-image-matcher) |
 | `GET /plugin/mask/:itemId?tag=` | Beslutet och skärmbakgrunden för en backdrop |
 | `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=` | En av bilderna |
 | `GET /plugin/logo/:itemId` | Vilka logotyper en film eller serie har (se Tre logotyper) |
@@ -87,6 +88,9 @@ mediaservern ändras aldrig.
 - `version` byts när bilden räknats om. Skicka den som `v` till bilderna, så kan de cachas för alltid.
 - Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte
   16:9, för liten eller fel sorts titel), `failed` (försöks igen efter 10 minuter), `off`.
+
+`/plugin/recipe` är `background.json` från media-image-matchers `GET /recipe`, för klienter som bakar bakgrunden själva när
+ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>"`. Hålls i 5 minuter; 503 om matchern aldrig svarat.
 
 `/plugin/masks` svarar `{ rules, ready, mirrored }` med taggar, så att klienten i förväg vet vilka bilder som är speglade.
 En titel med egen thumb speglas inte, eftersom korten visar thumben. Thumbs som backdrop-picker gjort räknas inte som egna:

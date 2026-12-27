@@ -20,7 +20,8 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
   (on by default) in the plugin's XML config turns it off. Their masks are made right after.
 - **Masks for clients**: any signed-in user may ask for the finished backdrop and the blurred screen background
   (JSON and statuses: `../PLUGIN-API.md`). `GET /BackdropPicker/Masks`, `GET /BackdropPicker/Mask/{itemId}?tag=` and
-  `GET /BackdropPicker/Mask/{itemId}/{image|mask|<layer>}?tag=&v=&width=`. With `v` (the answer's `version`) the
+  `GET /BackdropPicker/Mask/{itemId}/{image|mask|<layer>}?tag=&v=&width=`. `GET /BackdropPicker/Recipe` gives the
+  recipe the backgrounds are baked with, for clients that bake one themselves when there is no finished one. With `v` (the answer's `version`) the
   pictures may be cached forever. 503 with `not-configured`, `backend-error` or `backend-down` when the backend can't answer.
 - **Logos for clients**: `GET /BackdropPicker/Logo/{itemId}` says which logos a film or show has, and
   `GET /BackdropPicker/Logo/{itemId}/{main|dark|light}?v=` sends one: the title's own, which may have colours, or a one-tone version
