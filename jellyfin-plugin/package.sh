@@ -19,7 +19,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.6.0: backdrops and logos in one view, with suggestions one title at a time. Backdrops keep their order when Jellyfin saves a title or restarts.",
+  "changelog": "0.7.0: GET /BackdropPicker/Recipe gives clients the recipe the screen backgrounds are baked with.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "thumbnail.png",
