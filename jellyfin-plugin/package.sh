@@ -19,7 +19,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.6.0: backdrops and logos in one view, with suggestions one title at a time. Backdrops keep their order when Jellyfin saves a title or restarts.",
+  "changelog": "0.7.0: up to three logos per title for clients (its own, and one-tone versions for dark and light backgrounds), and thumbs made of the backdrop and the logo (off until turned on).",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "thumbnail.png",

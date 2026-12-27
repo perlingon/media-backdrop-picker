@@ -97,7 +97,7 @@ details { margin-top: 18px; border-top: 1px solid var(--faint); } summary { curs
 /* Inställningar */
 .settings { max-width: 720px; margin: 0 auto; } .settings h2 { margin: 26px 0 10px; } .settings h2:first-child { margin-top: 0; } .box { background: #1c1c1c; border-radius: 12px; }
 .box label, .box > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 58px; padding: 10px 18px; border-top: 1px solid var(--faint); } .box > :first-child { border-top: 0; } .box small { display: block; color: var(--muted); font-size: 12px; }
-.box select, .box input[type=number] { width: 200px; height: 36px; padding: 0 12px; border: 0; background: var(--field); font-size: 13px; }
+.box select, .box input[type=number] { flex: none; width: 200px; height: 36px; padding: 0 12px; border: 0; background: var(--field); font-size: 13px; }
 .box input[type=checkbox] { appearance: none; flex: none; width: 42px; height: 24px; margin: 0; padding: 3px; border: 0; border-radius: 12px; background: #4a4a4a; cursor: pointer; } .box input[type=checkbox]::before { content: ''; display: block; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; } .box input[type=checkbox]:checked { background: var(--accent); } .box input[type=checkbox]:checked::before { transform: translateX(18px); }
 
 @media (max-width: 860px) {

@@ -5,11 +5,11 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { alike, createLogos, DEFAULTS, rankLogos, sameLogo } = require('../logos');
+const { alike, bakeable, createLogos, DEFAULTS, rankLogos, sameLogo } = require('../logos');
 
 const seen = (text, more = {}) => ({ empty: false, width: 900, height: 400, box: [50, 50, 800, 200], aspect: 4, opaque: false, grey: true, oneTone: true, level: 1,
   shadow: false, text, textScore: .95, script: text ? 'latin' : null, ...more });
-const colour = { grey: false, oneTone: false, level: .5 };
+const colour = { grey: false, oneTone: false, colours: 1, flat: false, level: .5 };
 const size = (w, h) => ({ box: [0, 0, w, h], aspect: w / h });
 const logo = (url, lang, s, more = {}) => ({ url, lang, votes: 0, seen: s, ...more });
 const film = (englishName, originalName, originalLanguage, libraryLanguage = 'sv', name = englishName) => ({ name, englishName, originalName, originalLanguage, libraryLanguage });
@@ -48,16 +48,32 @@ test('letters that cannot be read are left out, also when the language is missin
 
 test('unread letters in the right language are as good as read ones, but not without a language', () => {
   const t = film('Dune', 'Dune', 'en');
-  assert.deepEqual(order(t, [logo('read', 'en', seen('DUNE', colour)), logo('unread', 'en', seen(''))]), ['unread', 'read']);
+  assert.deepEqual(order(t, [logo('read', 'en', seen('DUNE', colour)), logo('unread', 'en', seen(''))], { colour: 'mono' }), ['unread', 'read']);
   assert.deepEqual(order(t, [logo('nothing', null, seen('')), logo('read', null, seen('DUNE', colour))]), ['read', 'nothing']);
 });
 
-test('one tone before colours and before shadows, unless turned off', () => {
+test('few colours before one tone and before many, or the other way round, and shadows last', () => {
   const t = film('Alien', 'Alien', 'en');
   const list = [logo('shadow', 'en', seen('ALIEN', { oneTone: false, shadow: true })), logo('colour', 'en', seen('ALIEN', colour), { votes: 9 }), logo('mono', 'en', seen('ALIEN')), logo('outline', 'en', seen('ALIEN', { oneTone: false }))];
-  assert.deepEqual(order(t, list), ['mono', 'outline', 'colour', 'shadow']);
-  assert.deepEqual(order(t, list, { mono: false })[0], 'colour');
-  assert.equal(order(t, list, { mono: false }).at(-1), 'shadow');
+  list.push(logo('many', 'en', seen('ALIEN', { ...colour, colours: 4 })));
+  assert.deepEqual(order(t, list), ['colour', 'mono', 'outline', 'many', 'shadow']);
+  assert.deepEqual(order(t, list, { colour: 'mono' }), ['mono', 'outline', 'colour', 'many', 'shadow']);
+  assert.equal(order(t, list, { colour: 'none' })[0], 'colour');
+  assert.equal(order(t, list, { colour: 'none' }).at(-1), 'shadow');
+});
+
+test('what the one-tone versions are made from', () => {
+  const t = film('Let the Right One In', 'Låt den rätte komma in', 'sv');
+  const sv = logo('sv', 'sv', seen('LAT DEN RATTE KOMMA IN', colour)), mono = logo('mono', 'sv', seen('LAT DEN RATTE KOMMA IN')), en = logo('en', 'en', seen('LET THE RIGHT ONE IN'));
+  const shadow = logo('shadow', 'sv', seen('LAT DEN RATTE KOMMA IN', { shadow: true })), red = logo('red', 'sv', seen('LAT DEN RATTE KOMMA IN', { ...colour, flat: true }));
+  const from = (main, ...list) => bakeable(t, list, main && { url: main.url, seen: main.seen }, DEFAULTS).map(c => c.url || c.tag);
+  assert.deepEqual(from(mono, red, mono, en), ['mono']);           // the title's own when it will do
+  assert.deepEqual(from(red, red, mono, en), ['red']);
+  assert.deepEqual(from(sv, sv, shadow, red, mono, en), ['mono', 'red']);
+  assert.deepEqual(from(sv, sv, en), []);                          // not in another language
+  assert.deepEqual(from(null, en, sv), []);
+  assert.deepEqual(bakeable(t, [mono, en], { tag: 't', seen: seen('LAT DEN RATTE KOMMA IN', colour) }, DEFAULTS).map(c => c.url), ['mono']);
+  assert.deepEqual(bakeable(t, [mono], { tag: 't', seen: seen('LAT DEN RATTE KOMMA IN') }, DEFAULTS).map(c => c.tag), ['t']);
 });
 
 test('shape and least size', () => {
@@ -99,13 +115,14 @@ test('searches the library, keeps the answers and chooses again when the setting
   };
   const make = () => createLogos({ media, matcher: `http://127.0.0.1:${matcher.address().port}`, dir, find, log: { log() {}, error() {} } });
   const logos = make(), states = l => l.list().items.map(i => [i.id, i.status, i.pick.url]);
+  logos.change({ colour: 'mono' });
   await logos.run();
   assert.deepEqual([logos.list().job.done, logos.list().job.failed, logos.list().job.error], [3, 1, null]);
   assert.deepEqual(states(logos), [['a1', 'change', 'http://x/mono'], ['b2', 'new', 'http://x/mono']]);
   assert.deepEqual(logos.detail('a1').candidates.map(c => c.reject), [null, null, 'kunde inte läsas']);
   assert.equal(logos.detail('ff'), null);
 
-  logos.change({ mono: false, shape: 'tall', minWidth: 'x' });
+  logos.change({ colour: 'none', shape: 'tall', minWidth: 'x' });
   assert.deepEqual(states(logos), [['a1', 'same', 'http://x/colour'], ['b2', 'new', 'http://x/colour']]);
   assert.deepEqual(states(make()), states(logos));                    // after a restart
 

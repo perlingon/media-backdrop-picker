@@ -54,7 +54,7 @@ function thumb(t) {
 }
 
 // ---------- Skanna ----------
-const PHASES = { backdrops: 'Backdrops', logos: 'Logotyper', masks: 'Masker' };
+const PHASES = { backdrops: 'Backdrops', logos: 'Logotyper', bakes: 'Enfärgade logotyper', masks: 'Masker', thumbs: 'Thumbs' };
 function ago(at) {
   const day = t => new Date(t).setHours(0, 0, 0, 0), days = Math.round((day(Date.now()) - day(at)) / 864e5);
   return days <= 0 ? 'i dag' : days === 1 ? 'i går' : new Date(at).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
