@@ -41,7 +41,7 @@ public class MaskController : BackendController
     /// <param name="tag">Jellyfin's tag for the backdrop.</param>
     /// <param name="fade">The sides to fade: left,bottom (the usual), left,right,bottom or none.</param>
     /// <param name="shift">auto (the usual), or none for a picture that is not moved.</param>
-    /// <param name="placement">Where in the layout the picture goes: right.</param>
+    /// <param name="placement">Where in the layout the picture goes: right (the usual) or center.</param>
     [HttpGet("Mask/{itemId}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -58,7 +58,7 @@ public class MaskController : BackendController
     /// <param name="width">For image: the width wanted. The nearest one that is at least as wide is sent.</param>
     /// <param name="fade">The sides to fade: left,bottom (the usual), left,right,bottom or none.</param>
     /// <param name="shift">auto (the usual), or none for a picture that is not moved.</param>
-    /// <param name="placement">Where in the layout the picture goes: right.</param>
+    /// <param name="placement">Where in the layout the picture goes: right (the usual) or center.</param>
     [HttpGet("Mask/{itemId}/{what:regex(^[[a-z]]{{1,20}}$)}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
