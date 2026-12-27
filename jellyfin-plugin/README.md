@@ -22,9 +22,12 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
   (JSON and statuses: `../PLUGIN-API.md`). `GET /BackdropPicker/Masks`, `GET /BackdropPicker/Mask/{itemId}?tag=` and
   `GET /BackdropPicker/Mask/{itemId}/{image|mask|<layer>}?tag=&v=&width=`. With `v` (the answer's `version`) the
   pictures may be cached forever. 503 with `not-configured`, `backend-error` or `backend-down` when the backend can't answer.
+- **Logos for clients**: `GET /BackdropPicker/Logo/{itemId}` says which logos a film or show has, and
+  `GET /BackdropPicker/Logo/{itemId}/{main|dark|light}?v=` sends one: the title's own, which may have colours, or a one-tone version
+  for dark or for light backgrounds. Answers and statuses as for the masks.
 - **Scheduled task** "Pick textless backdrops" (daily 03:00): starts `/api/run` and follows it.
 - **Scheduled task** "Generate masks and backgrounds" (daily 04:00): starts `/api/masks/run` and follows it. Makes
-  what is missing or was made with older rules. If the backend is restarted meanwhile (an update), the task
+  what is missing or was made with older rules, and after that the backend makes the thumbs, if they are turned on. If the backend is restarted meanwhile (an update), the task
   asks it to go on with the rest. Stopping the task stops the backend too; the next run goes on from there.
 - **Backdrop order** (`BackdropOrder.cs`): Jellyfin 12.4 stores no order for a title's backdrops, so after a save or a
   restart another one than the first can be shown. At startup, and a few seconds after a film, show or season is saved,

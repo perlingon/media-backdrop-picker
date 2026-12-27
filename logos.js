@@ -12,8 +12,10 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const DEFAULTS = { mono: true, shape: 'wide', minWidth: 500, minHeight: 150, ownLanguages: ['sv'] };
+const DEFAULTS = { colour: 'few', shape: 'wide', minWidth: 500, minHeight: 150, ownLanguages: ['sv'] };
 const SHAPES = ['wide', 'none', 'tall'];
+const COLOURS = ['few', 'none', 'mono'];   // few = in colour, but not in many
+const FEW = 2;
 const WIDE = 2.5;                    // this many times wider than tall, or more, is wide
 const MAX_CANDIDATES = 25;           // per title; those in likely languages first
 const KEEP_DAYS = 30;                // an answer older than this is looked up again
@@ -69,9 +71,10 @@ function judge(c, title, s) {
   }
   const wrong = !matches && latin && seen.textScore >= SURE;       // it says something else, clearly
   const text = matches ? 0 : wrong ? 2 : c.lang ? 0 : 1;           // unread letters in the right language are as good as read ones
-  const colour = seen.oneTone ? 0 : seen.grey ? 1 : 2;
+  const tones = seen.oneTone ? 0 : seen.grey ? 1 : seen.flat ? 2 : 3;
+  const look = { mono: tones, few: seen.grey ? 1 + tones : (seen.colours ?? 1) <= FEW ? 0 : 3, none: 0 }[s.colour];
   return { tier, text, opaque: seen.opaque ? 1 : 0, unsure: !matches && (wrong || !c.lang),
-    look: s.mono ? (seen.shadow ? 3 : 0) + colour : seen.shadow ? 1 : 0,
+    look: (seen.shadow ? 4 : 0) + look,
     shape: s.shape === 'none' ? 0 : (w / h >= WIDE) === (s.shape === 'wide') ? 0 : 1,
     quality: Math.min(w, 1000) / 1000 + Math.min(c.votes || 0, 10) / 10 };
 }
@@ -91,9 +94,22 @@ function sameLogo(a, b) {
     && Math.abs(a.level - b.level) < .03 && (a.text === b.text || alike(a.text, b.text) >= ALIKE);
 }
 
+/** Whether it can be made into one tone without losing anything: only greys or a single colour, and no soft shadow */
+const canBake = seen => !!seen && !seen.empty && !seen.opaque && !seen.shadow && (seen.grey || !!seen.flat);
+/** The logos the one-tone versions can be made from, the best first: the title's own (main: { url } or { tag }, and seen) if it will do,
+ *  else others in the same language, or with the same words */
+function bakeable(title, candidates, main, settings) {
+  if (canBake(main?.seen)) return [main];
+  const ranked = rankLogos(title, candidates, { ...settings, colour: 'mono' }).filter(c => !c.j.reject);
+  const own = ranked.find(c => c.url === main?.url) || rankLogos(title, main?.seen ? [{ url: 'own', lang: null, votes: 0, seen: main.seen }] : [], settings).find(c => !c.j.reject);
+  const tier = own?.j.tier ?? ranked[0]?.j.tier;
+  return ranked.filter(c => canBake(c.seen) && !c.j.unsure && (c.j.tier === tier || (main?.seen?.text && alike(c.seen.text, main.seen.text) >= ALIKE)))
+    .slice(0, 3).map(c => ({ url: c.url, seen: c.seen }));
+}
+
 function readSettings(body, old) {
   const s = { ...old }, int = v => Math.min(Math.max(Math.round(Number(v)) || 0, 0), 4000);
-  if (typeof body.mono === 'boolean') s.mono = body.mono;
+  if (COLOURS.includes(body.colour)) s.colour = body.colour;
   if (SHAPES.includes(body.shape)) s.shape = body.shape;
   if (body.minWidth != null) s.minWidth = int(body.minWidth);
   if (body.minHeight != null) s.minHeight = int(body.minHeight);
@@ -101,12 +117,12 @@ function readSettings(body, old) {
 }
 
 /** find(item) -> { englishName, originalName, originalLanguage, candidates: [{ url, thumb, lang, provider, votes }] } */
-function createLogos({ media, matcher, dir, find, log = console }) {
+function createLogos({ media, matcher, dir, find, log = console, changed = () => {} }) {
   const ROOT = path.join(dir, 'logos'), SETTINGS = path.join(ROOT, 'settings.json'), CHOICES = path.join(ROOT, 'choices.json'), BACKUP = path.join(ROOT, 'backup');
   fs.mkdirSync(BACKUP, { recursive: true });
   const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
   const write = (f, o) => { fs.writeFileSync(f + '.tmp', JSON.stringify(o)); fs.renameSync(f + '.tmp', f); };
-  let settings = { ...DEFAULTS, ...read(SETTINGS) };
+  let { mono: _, ...settings } = { ...DEFAULTS, ...read(SETTINGS) };    // mono: what colour was called before
   const choices = read(CHOICES) || {};
   const saveChoices = () => write(CHOICES, choices);
   const fileOf = id => path.join(ROOT, id + '.json');
@@ -174,6 +190,7 @@ function createLogos({ media, matcher, dir, find, log = console }) {
       current, candidates: candidates.map(c => ({ ...c, seen: seen[c.url] || null })) };
     write(fileOf(item.id), d);
     line(d);
+    changed(item.id);
   }
 
   // ---------- the library ----------
@@ -219,6 +236,14 @@ function createLogos({ media, matcher, dir, find, log = console }) {
     const { candidates: _, ...rest } = d;
     return { ...rest, status, pick: pick && { url: pick.url, key: keyOf(pick.url) }, choice: choices[id] || null, candidates: ranked.map(({ j, ...c }) => ({ ...c, key: keyOf(c.url), reject: j.reject || null, unsure: !!j.unsure })) };
   }
+  /** What the one-tone versions of the title's logo are made from. A title that waits for a decision gets them from the suggestion */
+  function bakeSources(id) {
+    const d = read(fileOf(id)), c = choices[id];
+    if (!d || (c && c.url === null)) return [];                           // no logo is wanted
+    const { pick, status } = suggest(d), mine = c?.changed && d.candidates.find(x => x.url === c.url);
+    const main = mine || (!c && pick && status !== 'same' ? pick : d.current && { tag: d.current.tag, seen: d.current.seen });
+    return bakeable(d, d.candidates, main && (main.url ? { url: main.url, seen: main.seen } : main), settings);
+  }
   function change(body) {
     settings = readSettings(body, settings);
     write(SETTINGS, settings);
@@ -263,7 +288,7 @@ function createLogos({ media, matcher, dir, find, log = console }) {
     const tag = await tagOf(id), had = choices[id];
     if (url === 'current' || (!url && !tag)) {                            // nothing to write
       choices[id] = had?.changed ? { ...had, at: Date.now() } : { url, tag, at: Date.now(), before: null, changed: false };
-      saveChoices(); return choices[id];
+      saveChoices(); changed(id); return choices[id];
     }
     const data = c && await crop(url);                                    // before anything is changed
     // The copy is of what was there before the first choice, so that undoing twice doesn't bring back our own
@@ -277,7 +302,7 @@ function createLogos({ media, matcher, dir, find, log = console }) {
     const s = c?.seen;
     // As it looks without its border
     await follow(id, now, s && !s.empty ? { ...s, width: s.box[2], height: s.box[3], box: [0, 0, s.box[2], s.box[3]] } : s);
-    choices[id].tag = now; saveChoices();
+    choices[id].tag = now; saveChoices(); changed(id);
     return choices[id];
   });
   /** Back to how it was before take(). The title is then open for a new decision */
@@ -291,7 +316,7 @@ function createLogos({ media, matcher, dir, find, log = console }) {
       const tag = await tagOf(id);
       await follow(id, tag, copy ? (await ask({ images: { copy: copy.toString('base64') } }).catch(() => ({}))).copy || null : null);
     }
-    delete choices[id]; saveChoices();
+    delete choices[id]; saveChoices(); changed(id);
     return { undone: true };
   });
   /** After the server has changed the title: if our logo was replaced or removed, it is put back */
@@ -313,9 +338,9 @@ function createLogos({ media, matcher, dir, find, log = console }) {
     });
   }
 
-  return { run, again, detail, change, take, undo, check, crop, choices, stop: () => { job.stopped = true; }, job: () => job, lines,
+  return { run, again, bakeSources, detail, change, take, undo, check, crop, choices, stop: () => { job.stopped = true; }, job: () => job, lines,
     candidate: (id, n) => read(fileOf(id))?.candidates.find(c => keyOf(c.url) === n) || null,
     list: () => ({ settings, job, items: [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, 'sv')) }) };
 }
 
-module.exports = { createLogos, keyOf, rankLogos, sameLogo, alike, DEFAULTS };
+module.exports = { createLogos, keyOf, bakeable, rankLogos, sameLogo, alike, DEFAULTS };
