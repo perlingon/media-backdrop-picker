@@ -110,7 +110,7 @@ standardvarianten så länge.
 Lagret heter då `sides`. `background.edges` är för den vanliga placeringen och behövs inte.
 
 `/plugin/recipe` är `background.json` från media-image-matchers `GET /recipe`, för klienter som bakar bakgrunden själva när
-ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>"`. Hålls i 5 minuter; 503 om matchern aldrig svarat.
+ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>-<hash av innehållet>"`, så att ändrade layouter når klienterna utan att numret höjs. Hålls i 5 minuter; 503 om matchern aldrig svarat.
 
 `/plugin/masks` svarar `{ rules, ready, mirrored }` med taggar, så att klienten i förväg vet vilka bilder som är speglade.
 En titel med egen thumb speglas inte, eftersom korten visar thumben. Thumbs som backdrop-picker gjort räknas inte som egna:
