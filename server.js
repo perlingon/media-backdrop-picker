@@ -485,8 +485,8 @@ async function mirrorOf(item, n, image) {
 }
 /** De enfärgade logotyperna som de blir om den kandidaten väljs, null om det inte går att göra några */
 const tones = new Map();
-function tonesOf(id, logo) {
-  const key = id + logo;
+function tonesOf(id, logo, tag = '') {
+  const key = id + logo + tag;
   if (!tones.has(key)) {
     const made = bakes.tryOut(id, logo);
     tones.set(key, made); made.catch(() => tones.delete(key));
@@ -494,17 +494,24 @@ function tonesOf(id, logo) {
   }
   return tones.get(key);
 }
-/** Thumben som den blir med en viss logotyp (kandidatens url) och backdrop (sökväg, eller null för den som är först) */
+async function ownLogo(id, tag) {
+  const r = await media.fetchImage(id, 'Logo', 0, { tag });
+  if (!r.ok) throw new Error(`Jellyfin ${r.status} (Logo)`);
+  return Buffer.from(await r.arrayBuffer());
+}
+/** Thumben som den blir med en viss logotyp (kandidatens url, eller 'current' för den i Jellyfin) och backdrop (sökväg, eller null för den som är först) */
 const drafts = new Map();
 async function thumbDraft(id, logo, backdrop) {
   const item = await media.getItem(id), other = item && thumbs.options(item).other, n = other && !backdrop && item.backdropTags.length > 1 ? 1 : 0;
   // Med "Hellre en annan" blir den som är först nu titelns andra när en ny väljs
   if (other && item.backdropTags.length) backdrop = null;
   if (!item || (!backdrop && !item.backdropTags.length)) return null;
-  const key = [id, logo, backdrop || item.backdropTags[n], !!item.imageTags?.Thumb].join('|');
+  const own = logo === 'current' ? item.imageTags?.Logo : '';
+  if (logo === 'current' && !own) return null;
+  const key = [id, logo, own, backdrop || item.backdropTags[n], !!item.imageTags?.Thumb].join('|');
   if (!drafts.has(key)) {
     const made = (async () => {
-      const light = (await tonesOf(id, logo))?.dark || await logos.crop(logo);          // media-image-matcher vänder den själv på ljusa bilder
+      const light = (await tonesOf(id, logo, own))?.dark || (own ? await ownLogo(id, own) : await logos.crop(logo));          // media-image-matcher vänder den själv på ljusa bilder
       if (backdrop) {
         const seen = await previewOf(backdrop);
         return thumbs.draw({ url: tmdbImg(backdrop, 'w1280') }, { image: light.toString('base64') }, !!seen.mirror);
@@ -1418,7 +1425,7 @@ http.createServer(async (req, res) => {
     const th = req.method === 'GET' && p.match(/^\/api\/title\/([0-9a-f]+)\/thumb(?:\/(kept|made))?$/);
     if (th) {
       if (th[2] === 'made') {
-        const c = logos.candidate(th[1], u.searchParams.get('logo') || ''), want = u.searchParams.get('backdrop');
+        const c = u.searchParams.get('logo') === 'current' ? { url: 'current' } : logos.candidate(th[1], u.searchParams.get('logo') || ''), want = u.searchParams.get('backdrop');
         if (!c || (want && !okPath(want))) return send(res, 400, { error: 'ogiltig bild' });
         const body = await thumbDraft(th[1], c.url, want);
         if (!body) return send(res, 404, { error: 'ingen backdrop' });
@@ -1434,9 +1441,10 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': now.type, 'Cache-Control': 'no-store' });
       return res.end(now.data);
     }
-    const tone = req.method === 'GET' && p.match(/^\/api\/logos\/([0-9a-f]+)\/tone\/([0-9a-f]{16})\/(dark|light)$/);
+    const tone = req.method === 'GET' && p.match(/^\/api\/logos\/([0-9a-f]+)\/tone\/([0-9a-f]{16}|current)\/(dark|light)$/);
     if (tone) {
-      const c = logos.candidate(tone[1], tone[2]), body = c && (await tonesOf(tone[1], c.url))?.[tone[3]];
+      const own = tone[2] === 'current' && (await media.getItem(tone[1]))?.imageTags?.Logo, c = tone[2] === 'current' ? own && { url: 'current' } : logos.candidate(tone[1], tone[2]);
+      const body = c && (await tonesOf(tone[1], c.url, own || ''))?.[tone[3]];
       if (!body) return send(res, 404, { error: 'ingen enfärgad logotyp' });
       res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
       return res.end(body);

@@ -57,53 +57,18 @@ function suggestPage(view) {
   const today = button('Visa nuvarande', () => look(!asNow), { cls: 'big' }), take = button('Använd förslaget', takeIt, { cls: 'big primary', before: 'check' });
   const top = el('div', 'top'), name = el('div'), under = el('div', 'under'), bar = el('div', 'bar'), keys = el('div', 'keys'), all = el('div'), finished = el('div', 'finished');
   // Thumben: den som finns och den som görs av valen ovanför, och de enfärgade logotyperna som den och andra små bilder får
-  const frame = el('div', 'frame'), picks = el('div', 'thumbs'), choice = (what, text) => {
-    const b = el('button', 'tpick'), img = el('img'), empty = el('span', 'none'), box = el('span', 'tbox'); b.type = 'button'; img.alt = '';
-    box.append(img, empty); b.append(box, el('span', 'info', text)); b.onmousedown = e => e.preventDefault(); b.onclick = () => { thumb = what; look(false); };
-    return Object.assign(b, { img, empty, box });
-  };
-  const kept = choice('kept', 'Thumb nu'), made = choice('made', 'Genererad thumb');
-  const pair = el('div', 'tpick'), halves = el('div', 'tbox tones'), tones = ['dark', 'light'].map(k => { const h = el('span', k), i = el('img'); i.alt = k === 'dark' ? 'Ljus logotyp på mörkt' : 'Mörk logotyp på ljust'; h.append(i); halves.append(h); return i; });
-  const noTones = el('span', 'none', 'Går inte att göra enfärgad'); halves.append(noTones); pair.append(halves, el('span', 'info', 'Enfärgade logotyper')); picks.append(kept, made, pair);
+  const frame = el('div', 'frame'), picks = thumbPicks(what => { thumb = what; look(false); });
   undo.classList.add('push'); today.classList.add('steady'); take.classList.add('steady');
   top.append(count, undo); bar.append(today, take);
   // Enter ska spara även efter ett klick här
   today.onmousedown = e => e.preventDefault();
   name.append(head, sub); const acts = el('div', 'acts'); acts.append(bar, button('Öppna alla bilder', () => openTitle(title.id), { cls: 'plain', after: 'right' })); under.append(name, acts); under.classList.add('titled');
   for (const [k, t] of [['↵', 'Använd eller behåll'], ['← →', 'Byt backdrop'], ['↑ ↓', 'Byt logo'], ['N', 'Nuvarande eller förslaget'], ['H', 'Hoppa över'], ['Z', 'Ångra'], ['T', 'Byt thumb'], ['F', 'Helskärm']]) { const s = el('span'); s.append(el('kbd', null, k), t); keys.append(s); }
-  frame.append(stage.node, backdropSwap, logoSwap, picks); view = view.appendChild(el('div', 'browse')); all.append(frame, under, keys); view.append(top, all, finished);
+  frame.append(stage.node, backdropSwap, logoSwap, picks.node); view = view.appendChild(el('div', 'browse')); all.append(frame, under, keys); view.append(top, all, finished);
   all.hidden = true;
 
-  /** En bild blinkar tills den är inläst. Utan src står texten där i stället */
-  function fill(img, box, src, empty, text, failedText) {
-    if (img.dataset.src === (src || '')) return;
-    img.dataset.src = src || ''; img.hidden = true; empty.hidden = !!src; empty.textContent = text; box.classList.toggle('loading', !!src);
-    img.onload = () => { img.hidden = false; box.classList.remove('loading'); };
-    img.onerror = () => { box.classList.remove('loading'); empty.hidden = false; empty.textContent = failedText; };
-    if (src) img.src = src; else img.removeAttribute('src');
-  }
-  let soon = null;
-  function showThumbs() {
-    const c = data?.list[at], what = asNow ? 'kept' : thumb || thumbs?.gets;
-    [[kept, 'kept'], [made, 'made']].forEach(([b, k]) => { b.setAttribute('aria-pressed', what === k); b.disabled = !thumbs || (k === 'made' && !c); });
-    clearTimeout(soon);
-    if (!thumbs) return;
-    fill(kept.img, kept.box, thumbs.kept ? `api/title/${title.id}/thumb/kept?v=${shown}` : null, kept.empty, 'Ingen thumb', 'Kunde inte hämtas');
-    // Ritas om först när man stannat vid en bild och en logotyp
-    soon = setTimeout(() => {
-      if (gone || !c) return;
-      fill(made.img, made.box, `api/title/${title.id}/thumb/made?logo=${c.key}${pics[pic] ? '&backdrop=' + encodeURIComponent(pics[pic]) : ''}`, made.empty, '', 'Kunde inte göras');
-      const base = `api/logos/${title.id}/tone/${c.key}/`;
-      noTones.hidden = true;
-      tones.forEach((i, n) => { const src = base + ['dark', 'light'][n]; if (i.dataset.src === src) { noTones.hidden = !i.failed; return; } i.dataset.src = src; i.failed = false; i.hidden = true; halves.classList.add('loading');
-        i.onload = () => { i.hidden = false; halves.classList.remove('loading'); }; i.onerror = () => { i.failed = true; halves.classList.remove('loading'); noTones.hidden = false; }; i.src = src; });
-    }, 350);
-  }
-  function clearThumbs() {
-    thumbs = thumb = null; clearTimeout(soon);
-    [kept, made].forEach(b => { b.img.dataset.src = '-'; b.img.hidden = b.empty.hidden = true; b.box.classList.add('loading'); });
-    tones.forEach(i => { i.dataset.src = ''; i.hidden = true; }); noTones.hidden = true; halves.classList.add('loading'); showThumbs();
-  }
+  const showThumbs = () => picks.show({ id: title.id, thumbs, what: asNow ? 'kept' : thumb || thumbs?.gets, logo: data?.list[at]?.key, backdrop: pics[pic], turn: shown });
+  function clearThumbs() { thumbs = thumb = null; picks.clear(); showThumbs(); }
   /** Två lägen: förslaget, eller det som ligger i Jellyfin nu. Knapparna säger vad som händer i det läge man är i */
   function buttons() {
     today.lastChild.textContent = asNow ? 'Visa förslaget' : 'Visa nuvarande'; take.lastChild.textContent = asNow ? 'Behåll nuvarande' : 'Använd förslaget';
@@ -190,7 +155,7 @@ function suggestPage(view) {
     tab: 'suggest',
     // Titeln man tittar på får stå kvar när listan uppdateras
     titles() { if (!title || titleOf(title.id)?.state !== 'new') open(); else { title = titleOf(title.id); count.textContent = `${nr(waiting().length)} kvar`; } },
-    leave() { gone = true; clearTimeout(soon); },
+    leave() { gone = true; picks.leave(); },
     key(e) {
       const onButton = e.key === 'Enter' && e.target.closest('button, a');
       const act = { Enter: takeIt, ArrowLeft: () => turnPicture(-1), ArrowRight: () => turnPicture(1), ArrowUp: () => turn(-1), ArrowDown: () => turn(1), n: () => look(!asNow), h: putOff, z: undoLast, f: () => stage.fullscreen(), t: () => { if (thumbs && data?.list[at]) { thumb = (thumb || thumbs.gets) === 'made' ? 'kept' : 'made'; look(false); } } }[e.key];

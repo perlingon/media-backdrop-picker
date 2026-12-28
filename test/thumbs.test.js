@@ -149,7 +149,7 @@ test('what is picked for a title goes before the mode, until it is undone', asyn
   assert.equal(thumbs.active(), true);
   await thumbs.run();                                  // though they are turned off
   assert.equal(thumbOf('has'), 'sea+JAWS v1');
-  assert.deepEqual(thumbs.options(items.has), { kept: true, gets: 'made', other: false });
+  assert.deepEqual(thumbs.options(items.has), { kept: true, ours: true, gets: 'made', other: false });
   assert.equal((await thumbs.kept(items.has)).data.toString(), 'theirs');
   thumbs = make();                                     // remembered after a restart
   thumbs.change({ mode: 'prefer' }); await thumbs.run();
@@ -157,7 +157,7 @@ test('what is picked for a title goes before the mode, until it is undone', asyn
   thumbs.choose('has', 'kept'); await thumbs.run();
   assert.equal(thumbOf('has'), 'theirs');
   await thumbs.undo('empty');
-  assert.deepEqual(thumbs.options(items.empty), { kept: false, gets: 'made', other: false });
+  assert.deepEqual(thumbs.options(items.empty), { kept: false, ours: false, gets: 'made', other: false });
   thumbs.change({ mode: 'missing' });
   assert.equal(thumbs.options(items.waits).gets, 'made');
   thumbs.choose('gone', 'made'); await thumbs.run();

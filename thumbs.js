@@ -205,10 +205,10 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
   return { run, changed, owns, settle, draw, active, stop: () => { job.stopped = true; }, job: () => job,
     /** 'made' = ours, 'kept' = the one that was there, or none. The thumb itself follows when changed() is called */
     choose(id, what) { choices[id] = what; failed.delete(id); write(CHOICES, choices); },
-    /** What there is to pick from: is there one that isn't ours, and which one the title gets if nobody picks */
+    /** What there is to pick from: is there one that isn't ours, is ours the one in use, and which one the title gets if nobody picks */
     options(item) {
       const kept = isOurs(item) ? !!made[item.id].before : !!item.imageTags?.Thumb, m = modeOf(item.id);
-      return { kept, gets: m === 'prefer' || (m === 'missing' && !kept) ? 'made' : 'kept', other: which === 'other' };
+      return { kept, ours: isOurs(item), gets: m === 'prefer' || (m === 'missing' && !kept) ? 'made' : 'kept', other: which === 'other' };
     },
     /** The one that isn't ours, as { data, type }, or null */
     async kept(item) {

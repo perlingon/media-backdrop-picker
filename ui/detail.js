@@ -16,8 +16,9 @@ function facts(c) {
 function detailPage(view, id) {
   let item = null, logos = null, seasons = null, gone = false, timer = null, showNew = true, moreOpen = false, textOpen = false, rejectedOpen = false, saving = false;
   // backdrop: undefined = den som är nu, 'auto' eller en sökväg. logo: 'current', null = ingen, eller kandidatens nyckel
-  let chosen = { backdrop: undefined, logo: 'current' };
+  let chosen = { backdrop: undefined, logo: 'current' }, thumbs = null, turn = 0;         // chosen.thumb: undefined = som det är
   const steps = [], stage = makeStage(), seg = nowOrNew(['Nu', 'Val'], on => { showNew = on; preview(); });
+  const frame = el('div', 'frame'), picks = thumbPicks(what => pick({ thumb: what })); frame.append(stage.node, picks.node); picks.clear();
   const crumb = button(cameFrom === '#/forslag' ? 'Förslag' : 'Översikt', () => { location.hash = cameFrom; }, { cls: 'plain', before: 'left' });
   const head = el('h1'), sub = el('div', 'muted'), undo = button('Ångra', () => act('undo'), { cls: 'big', before: 'undo' }), take = button('Spara', () => act('take'), { cls: 'big primary', before: 'check' });
   const auto = button('Välj automatiskt', chooseAuto, { cls: 'big' });
@@ -27,7 +28,7 @@ function detailPage(view, id) {
   const bd = section('Backdrop'), lg = section('Logotyp');
   // Serier med säsonger: säsongerna till vänster och fyra av varje till höger, tills man öppnar en av dem i full bredd
   const wide = el('div'), two = el('div'), side = el('div', 'side'), seasonsAt = el('div'), opened = new Set();
-  two.append(side, seasonsAt); view.append(top, stage.node, under, wide, two); arrange();
+  two.append(side, seasonsAt); view.append(top, frame, under, wide, two); arrange();
   bd.body.innerHTML = '<div class="empty">Hämtar bilder från TMDB' + DOTS + '</div>'; lg.body.innerHTML = '<div class="empty">Hämtar logotyper' + DOTS + '</div>';
 
   // ---------- kolumnerna ----------
@@ -71,7 +72,10 @@ function detailPage(view, id) {
       logo: !showNew || chosen.logo === 'current' ? currentLogo(id, logos) : c ? { src: cropUrl(id, c), seen: c.seen, cropped: true } : null });
     take.disabled = saving || !item || item.busy; auto.disabled = saving || !item || item.busy; undo.hidden = !(item?.taken || logos?.choice);
     undo.disabled = saving || item?.busy;
+    picks.show({ id, thumbs, what: showNew ? thumbFor() : thumbs?.ours ? 'made' : 'kept', turn, backdrop: item && path && item.current[0] !== path ? path : null,
+      logo: !item || !logos ? undefined : chosen.logo === 'current' && !currentLogo(id, logos) ? null : chosen.logo });
   }
+  const thumbFor = () => chosen.thumb || thumbs?.gets;
   const pick = more => { chosen = { ...chosen, ...more }; showNew = true; preview(); };
   function heading() {
     head.textContent = item.name; sub.replaceChildren([item.year, kindOf(item), seasons?.length ? `${seasons.length} säsong${seasons.length === 1 ? '' : 'er'}` : null].filter(Boolean).join(' · '));
@@ -164,7 +168,7 @@ function detailPage(view, id) {
     try {
       if (what === 'take') {
         const same = chosen.backdrop === undefined || item.override === chosen.backdrop;
-        await post(`api/title/${id}/take`, { ...logos && { logo: chosen.logo }, ...!same && { backdrop: chosen.backdrop } });
+        await post(`api/title/${id}/take`, { ...logos && { logo: chosen.logo }, ...!same && { backdrop: chosen.backdrop }, ...chosen.thumb && { thumb: chosen.thumb } });
       } else await post(`api/title/${id}/undo`);
       loadTitles().catch(() => {});
       if (gone) return;
@@ -186,6 +190,7 @@ function detailPage(view, id) {
         const changed = JSON.stringify([r.backdrops, r.pending, r.busy, r.jfBackdrops]) !== JSON.stringify([item.backdrops, item.pending, item.busy, item.jfBackdrops]), wasBusy = item.busy;
         item = r;
         if (wasBusy && !r.busy) {
+          turn++;
           const s = await api(`api/item/${id}/busy`).catch(() => null);
           if (s?.last?.status === 'error') toast('Fel: ' + s.last.error); else if (s?.last?.status === 'none') toast('Inga textlösa backdrops att använda');
           loadTitles().catch(() => {});
@@ -199,7 +204,8 @@ function detailPage(view, id) {
   async function load(again) {
     const r = await api(`api/item/${id}?quick`);
     if (gone) return;
-    item = r; chosen = { backdrop: undefined, logo: 'current' }; arrange();
+    item = r; chosen = { backdrop: undefined, logo: 'current' }; turn++; arrange();
+    api(`api/title/${id}/thumb`).then(t => { if (!gone) { thumbs = t; preview(); } }).catch(() => {});
     heading(); backdrops(); preview(); follow();
     await loadLogos().catch(e => { if (!gone) lg.body.replaceChildren(el('div', 'empty', e.message)); });
     if (again || gone || item.type !== 'Series') return;
@@ -209,10 +215,11 @@ function detailPage(view, id) {
   load().catch(e => { if (!gone) bd.body.replaceChildren(el('div', 'empty', 'Fel: ' + e.message)); });
   return {
     titles() { if (!item) preview(); },
-    leave() { gone = true; clearTimeout(timer); closeZoom(); },
+    leave() { gone = true; picks.leave(); clearTimeout(timer); closeZoom(); },
     key(e) {
       if (e.key === 'f') return stage.fullscreen(), true;
       if (e.key === 'n') { showNew = !showNew; preview(); return true; }
+      if (e.key === 't' && thumbs && logos && chosen.logo && (chosen.logo !== 'current' || currentLogo(id, logos))) { pick({ thumb: thumbFor() === 'made' ? 'kept' : 'made' }); return true; }
       return false;
     },
   };
