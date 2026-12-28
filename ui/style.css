@@ -112,11 +112,11 @@ details { margin-top: 18px; border-top: 1px solid var(--faint); } summary { curs
 .two.stacked { gap: 0; grid-template-columns: minmax(0, 1fr); } .two.stacked > .side { grid-area: 1 / 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; } .two.stacked > :last-child { grid-area: 2 / 1; }
 .section, .srow { scroll-margin-top: 74px; } .scands:has(> .empty:only-child) { min-height: 80vh; align-content: start; }
 .glance { position: relative; } .glance .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } .glance .plate { padding: 10px; height: auto; aspect-ratio: 16 / 9; } .glance :is(.badges, .meta, .info) { display: none; }
-.showall { position: absolute; inset: -5px; border: 0; background: #000b; font-size: 15px; font-weight: 500; opacity: 0; transition: opacity .15s; } .showall:hover, .showall:focus-visible { opacity: 1; }
+.showall { position: absolute; inset: -5px; border: 0; background: #101010cc; font-size: 15px; font-weight: 500; opacity: 0; transition: opacity .15s; } .showall:hover, .showall:focus-visible { opacity: 1; }
 .slist { position: relative; } .slist > .showall { display: none; } .slist > .showall span { position: sticky; top: 90px; bottom: 30px; }
 .fewer.back { display: none; } .two.stacked .fewer.back { display: inline-flex; }
 @media (min-width: 861px) { .two:not(.stacked) .slist > .showall { display: flex; } .two:not(.stacked) .srow { grid-template-columns: 44px 117px minmax(0, 1fr); } .two:not(.stacked) .srow > button { display: none; } }
-@media (hover: none) { .showall { opacity: 1; background: #0007; } }
+@media (hover: none) { .showall { opacity: 1; background: #10101077; } }
 
 /* Säsongerna */
 .srow { display: grid; grid-template-columns: 44px 117px minmax(0, 1fr) auto auto; gap: 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--faint); } .srow > button { padding: 4px 11px; font-size: 13px; } .sgap { height: 32px; }
