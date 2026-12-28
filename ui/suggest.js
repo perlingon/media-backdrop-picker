@@ -121,7 +121,7 @@ function suggestPage(view) {
     showThumbs();
   }
   async function open() {
-    const list = waiting(); title = list[0] || null; data = null; undo.disabled = !taken.length;
+    const list = waiting(); title = list[0] || null; data = null; undo.disabled = false; undo.hidden = !taken.length;
     count.textContent = title ? `${nr(list.length)} kvar` : '';
     all.hidden = !title; finished.hidden = !!title;
     if (!title) { finished.textContent = loaded ? 'Inga fler förslag just nu.' : 'Hämtar…'; return; }
