@@ -132,7 +132,8 @@ function bake(which) {
 
 /** Den stora bilden överst. show() ritar om det som ändrats, wait() tar bort allt och blinkar tills nästa bild är inläst.
  *  nextPicture och nextLogo: vad som händer vid klick på bilden och på logotypen, om det går att bläddra */
-function makeStage({ nextPicture, nextLogo } = {}) {
+/** whole: det som visas i helskärm, om det är mer än bilden */
+function makeStage({ nextPicture, nextLogo, whole } = {}) {
   const node = el('div', 'stage'), front = el('div'), note = el('div', 'note'), blank = el('div', 'blank');
   const fullscreen = button('', () => stage.fullscreen(), { cls: 'full', before: 'full', label: 'Helskärm (F)' });
   note.hidden = true; blank.append(el('i'), el('i')); node.append(blank, front, fullscreen, note);
@@ -186,15 +187,9 @@ function makeStage({ nextPicture, nextLogo } = {}) {
       turn++; now = drawn = null; canvas = null; note.hidden = true; blank.hidden = false;
       node.querySelectorAll('.canvas').forEach(c => c.remove()); front.replaceChildren();
     },
-    fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else node.requestFullscreen?.().catch(() => toast('Helskärm går inte här')); },
+    fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else (whole || node).requestFullscreen?.().catch(() => toast('Helskärm går inte här')); },
   };
   let size = '';
   new ResizeObserver(() => { const s = node.clientWidth + 'x' + node.clientHeight; if (size && s !== size && drawn) lay(drawn.baked, drawn.plain); size = s; }).observe(node);
   return stage;
-}
-/** Nu | Förslag */
-function nowOrNew(labels, act) {
-  const box = el('div', 'seg'), buttons = labels.map((t, i) => { const b = button(t, () => act(!!i)); box.append(b); return b; });
-  box.set = on => buttons.forEach((b, i) => b.setAttribute('aria-pressed', !!i === on));
-  return box;
 }
