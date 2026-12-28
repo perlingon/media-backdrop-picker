@@ -72,6 +72,8 @@ button.tr:hover:not(:disabled) { background: #ffffff0a; border-color: var(--fain
 .section { margin-top: 34px; } .section > .row { margin-bottom: 14px; min-height: 32px; } .section > .row button { padding: 4px 11px; font-size: 13px; }
 .info { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
+.steady { min-width: 224px; }        /* så att knapparna ligger still när texten byts */
+
 /* Thumben i Förslag, nere till höger på bilden */
 .frame { position: relative; } .thumbs { position: absolute; right: 2.4%; bottom: 4%; width: 46%; display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); justify-content: end; align-items: start; gap: 14px; } .tpick { display: block; padding: 0; border: 0; border-radius: 8px; text-align: left; } .tpick .info { display: block; margin-top: 7px; color: #e6e6e6; text-shadow: 0 1px 3px #000, 0 0 8px #000; white-space: nowrap; }
 .tbox { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--panel); outline: 2px solid transparent; outline-offset: 3px; box-shadow: 0 0 0 1px #ffffff40; } .tbox > img { width: 100%; height: 100%; object-fit: cover; } .tbox .none { font-size: 13px; color: var(--muted); } .tbox [hidden] { display: none; } .tbox.loading { animation: blink .9s ease-in-out infinite alternate; }
