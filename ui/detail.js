@@ -42,7 +42,7 @@ function detailPage(view, id) {
     const y = x.s.getBoundingClientRect().top;
     if (on) opened.add(x); else opened.delete(x);
     arrange(); backdrops(); logoCards(); hold(x.s, y);
-    x.s.querySelector(on ? '.fewer' : '.showall')?.focus({ preventScroll: true });
+    x.s.querySelector('.toggle')?.focus({ preventScroll: true });
     if (on) toTop(x.s);
   }
   function expand(on) {
@@ -56,7 +56,11 @@ function detailPage(view, id) {
     grid.inert = true; grid.append(...at > 3 ? [...cards.slice(0, 3), cards[at]] : cards.slice(0, 4)); box.append(grid, all);
     return box;
   }
-  const fewer = x => { if (opened.has(x) && item?.type === 'Series' && seasons?.length !== 0) x.r.append(button('Visa färre', () => open(x, false), { cls: 'fewer push' })); };
+  /** Till höger om rubriken: Visa alla, eller Visa färre när raden är öppen */
+  function toggle(x) {
+    if (!few(x) && !(opened.has(x) && item?.type === 'Series' && seasons?.length !== 0)) return;
+    x.r.append(button(few(x) ? 'Visa alla' : 'Visa färre', () => open(x, !opened.has(x)), { cls: 'toggle' + (x.r.querySelector('.push') ? '' : ' push') }));
+  }
 
   // ---------- förhandsvisningen ----------
   const candidate = key => logos?.candidates.find(c => c.key === key);
@@ -88,7 +92,7 @@ function detailPage(view, id) {
     const body = bd.body, SHOW = 8, list = item.backdrops, path = chosen.backdrop === 'auto' ? firstAuto()?.path : chosen.backdrop;
     bd.r.replaceChildren(el('h2', null, 'Backdrop'), el('span', 'tag', list.length ? String(list.length) : ''));
     if (item.override) { const p = el('span', 'tag push row'); p.append(icon('pin', 14), 'Eget val'); bd.r.append(p); }
-    fewer(bd);
+    if (list.length) toggle(bd);
     body.replaceChildren();
     if (item.pending?.length) {
       item.pending.forEach(p => { if (!steps.includes(p)) steps.push(p); });
@@ -133,7 +137,7 @@ function detailPage(view, id) {
   function logoCards() {
     const list = logos?.candidates || [], good = list.filter(c => !c.reject), bad = list.filter(c => c.reject);
     lg.r.replaceChildren(el('h2', null, 'Logotyp'), el('span', 'tag', list.length ? String(list.length) : ''));
-    fewer(lg); lg.body.replaceChildren();
+    toggle(lg); lg.body.replaceChildren();
     // Det egna valet är samma fil som kandidaten, annars får den i Jellyfin ett eget kort
     const mine = logos?.choice?.changed && list.find(c => c.url === logos.choice.url);
     const card = (value, box, seen, lines, title) => {
