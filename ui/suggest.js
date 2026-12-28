@@ -150,14 +150,19 @@ function suggestPage(view) {
       showCount(); toast(`${t.name}: allt är som förut`); if (!gone) open();
     }).catch(e => { taken.push(id); undo.disabled = false; failed(e); });
   }
+  // Enter sparar även när en länk eller knapp har fokus efter ett klick. Bara den man har gått till med tangenterna får sin egen Enter
+  let byKey = false;
+  const focused = e => { byKey = e.target.matches?.(':focus-visible'); };
+  addEventListener('focusin', focused);
+  window.focus();                              // sidan ligger i en ram i Jellyfin
   open();
   return {
     tab: 'suggest',
     // Titeln man tittar på får stå kvar när listan uppdateras
     titles() { if (!title || titleOf(title.id)?.state !== 'new') open(); else { title = titleOf(title.id); count.textContent = `${nr(waiting().length)} kvar`; } },
-    leave() { gone = true; picks.leave(); },
+    leave() { gone = true; removeEventListener('focusin', focused); picks.leave(); },
     key(e) {
-      const onButton = e.key === 'Enter' && e.target.closest('button, a');
+      const onButton = e.key === 'Enter' && byKey && e.target.closest('button, a');
       const act = { Enter: takeIt, ArrowLeft: () => turnPicture(-1), ArrowRight: () => turnPicture(1), ArrowUp: () => turn(-1), ArrowDown: () => turn(1), n: () => look(!asNow), h: putOff, z: undoLast, f: () => stage.fullscreen(), t: () => { if (thumbs && data?.list[at]) { thumb = picks.other(); look(false); } } }[e.key];
       if (!act || onButton || e.repeat && e.key === 'Enter') return false;
       act(); return true;
