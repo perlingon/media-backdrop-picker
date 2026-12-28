@@ -42,7 +42,7 @@ let saves = Promise.resolve();               // en i taget, i ordning
 
 function suggestPage(view) {
   let title = null, data = null, at = 0, pics = [null], pic = 0, thumbs = null, thumb = null, asNow = false, gone = false, shown = 0;
-  const stage = makeStage({ nextPicture: () => turnPicture(1), nextLogo: () => turn(1) });
+  const whole = el('div', 'whole'), stage = makeStage({ nextPicture: () => turnPicture(1), nextLogo: () => turn(1), whole });
   const count = el('span', 'muted left'), undo = button('Ångra', undoLast, { cls: 'plain', before: 'undo' });
   const head = el('h1'), year = el('span', 'muted');
   /** Föregående och nästa, med vilken som visas emellan. Musen flyttar inte fokus hit, så Enter betyder samma sak som förut */
@@ -59,7 +59,7 @@ function suggestPage(view) {
   // Thumben: den som finns och den som görs av valen ovanför, och de enfärgade logotyperna som den och andra små bilder får
   const frame = el('div', 'frame'), picks = thumbPicks(what => { thumb = what; look(false); });
   undo.classList.add('push'); take.classList.add('steady');
-  top.append(head, year, count, undo); 
+  top.append(head, year, count, undo);
   // Enter ska spara även efter ett klick här
   today.onmousedown = e => e.preventDefault();
   acts.append(take, today, button('Öppna alla bilder', () => openTitle(title.id), { cls: 'plain' })); deck.append(picks.node, acts);
@@ -67,7 +67,7 @@ function suggestPage(view) {
   for (const group of [[['↵', 'Använd eller behåll'], ['H', 'Hoppa över'], ['Z', 'Ångra']], [['← →', 'Byt backdrop'], ['↑ ↓', 'Byt logo'], ['T', 'Byt thumb']], [['N', 'Nuvarande eller förslaget'], ['F', 'Helskärm']]]) {
     const column = el('div'); for (const [k, t] of group) column.append(el('kbd', null, k), el('span', null, t)); keys.append(column);
   }
-  frame.append(stage.node, backdropSwap, logoSwap); view = view.appendChild(el('div', 'browse')); all.append(frame, deck, keys); view.append(top, all, finished);
+  frame.append(stage.node, backdropSwap, logoSwap); view = view.appendChild(el('div', 'browse')); whole.append(frame, deck); all.append(whole, keys); view.append(top, all, finished);
   all.hidden = true;
 
   const showThumbs = () => picks.show({ id: title.id, thumbs, what: asNow ? 'kept' : thumb || thumbDefault(thumbs), logo: data?.list[at]?.key, backdrop: pics[pic], turn: shown });
@@ -92,6 +92,7 @@ function suggestPage(view) {
     const list = waiting(); title = list[0] || null; data = null; undo.disabled = false; undo.hidden = !taken.length;
     count.textContent = title ? `${nr(list.length)} kvar` : '';
     head.hidden = year.hidden = !title; all.hidden = !title; finished.hidden = !!title;
+    if (!title && document.fullscreenElement) document.exitFullscreen();
     if (!title) { finished.textContent = loaded ? 'Inga fler förslag just nu.' : 'Hämtar…'; return; }
     const mine = ++shown; at = 0; pics = [null]; pic = 0; clearThumbs();
     head.textContent = title.name; year.textContent = title.year || ''; asNow = false; buttons(); take.disabled = today.disabled = true; backdropSwap.set(0, 0); logoSwap.set(0, 0); stage.wait();
