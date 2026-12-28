@@ -86,6 +86,7 @@ mediaservern ändras aldrig.
 - `<lager>` är namnen i `background.layers`, i dag `tiles` och `main`. `background.picture` är platsen på lagren där `image` ska ligga;
   klienten skalar och beskär lagren därefter.
 - `version` byts när bilden räknats om, också när receptet skickats med Push i backdrop-config så att just den bakgrunden ändrats. Skicka den som `v` till bilderna, så kan de cachas för alltid.
+- `"outdated": true` finns med när bilden ännu inte räknats om med det nuvarande receptet eller reglerna. Lagren är då gamla: en klient som kan baka bakgrunden själv gör det så länge, med receptet från `GET /plugin/recipe`, och frågar igen senare.
 - Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte
   16:9, för liten eller fel sorts titel), `failed` (försöks igen efter 10 minuter), `off`.
 

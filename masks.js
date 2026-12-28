@@ -336,7 +336,10 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
     if (meta) {
       const { stamp: _, ...rest } = meta;
       hurry(id, meta, at(id, tag, variant), variant);
-      return { itemId: id, tag, ...rest, background: { ...rest.background, client: client() || rest.background.client } };
+      // Made with older rules or an older recipe than now, and not made again yet: the background layers
+      // are then not the ones the recipe gives, so a client that can bakes its own meanwhile
+      const outdated = !!versions && meta.stamp !== stampOf(versions, variant);
+      return { itemId: id, tag, ...rest, ...(outdated && { outdated }), background: { ...rest.background, client: client() || rest.background.client } };
     }
     if (e?.unsupported) return { status: 'unsupported', reason: e.unsupported };
     if (e?.error && Date.now() - e.at < RETRY) return { status: 'failed' };

@@ -125,6 +125,17 @@ test('new rules: the old answer is used until the new one is ready', async () =>
   assert.equal(later.list().rules, 2);
 });
 
+test('an answer not yet made again with the current recipe says that it is outdated', async () => {
+  await masks.sweep(); await idle(masks);
+  assert.equal((await masks.get('a1', 't1')).outdated, undefined);
+  versions = { rules: 1, render: 1, recipe: 2 };
+  const later = make();
+  answers['left cat'] = 'fail';                  // it can't be made again for now, so the old one stays
+  await later.sweep(); await idle(later);
+  assert.equal((await later.get('a1', 't1')).outdated, true);
+  assert.equal((await later.get('a1', 't2')).outdated, undefined);
+});
+
 test('what is no longer in the library is cleared out', async () => {
   await masks.sweep(); await idle(masks);
   const folders = () => fs.readdirSync(path.join(dir, 'masks')).filter(f => f !== 'index.json').length;
