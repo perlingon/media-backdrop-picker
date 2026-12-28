@@ -61,9 +61,8 @@ button.tr:hover:not(:disabled) { background: #ffffff0a; border-color: var(--fain
 /* Förslag och detaljsidan */
 .top > button:first-child { margin-left: -8px; } .top { display: flex; gap: 16px; align-items: center; min-height: 34px; margin: -8px 0 12px; font-size: 13px; } .top .meter { flex: 1; margin: 0; }
 .under { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 16px; flex-wrap: wrap; } .under h1 { font-size: 18px; font-weight: 600; }
-.bar { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
 .swap { display: flex; gap: 6px; align-items: center; background: var(--panel); border-radius: 10px; padding: 5px; } .swap > span { width: 96px; text-align: center; font-size: 13px; font-weight: 600; line-height: 1.3; } .swap small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); } .swap button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 7px; background: var(--field); }
-.keys { display: flex; flex-wrap: wrap; gap: 10px 22px; justify-content: center; margin-top: 26px; font-size: 12px; color: #9c9c9c; } .keys span { display: flex; gap: 8px; align-items: center; } kbd { font: 500 11px system-ui, sans-serif; border: 1px solid #4a4a4a; border-radius: 5px; padding: 2px 7px; color: var(--text); }
+.keys { display: grid; grid-template-columns: repeat(3, 195px); gap: 16px; margin: 56px 38px 0; font-size: 12px; color: #9c9c9c; } .keys > div { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 10px 12px; align-items: center; justify-items: start; align-content: start; } kbd { font: 500 11px system-ui, sans-serif; border: 1px solid #4a4a4a; border-radius: 5px; padding: 2px 7px; color: var(--text); }
 .finished { padding: 22vh 0; text-align: center; font-size: 17px; }
 .section { margin-top: 34px; } .section > .row { margin-bottom: 14px; min-height: 32px; } .section > .row button { padding: 4px 11px; font-size: 13px; }
 .info { color: var(--muted); font-size: 12px; margin-top: 6px; }
@@ -75,20 +74,23 @@ button.filled { background: #303030; border-color: transparent; } button.filled:
 /* Bytena av backdrop och logotyp syns när musen är på bilden eller på dem: ← → ovanför den och ↑ ↓ till vänster, som tangenterna */
 .browse { padding-left: max(0px, min(46px, 70px - (100vw - var(--page)) / 2)); } .browse > .top { min-height: 48px; }
 .frame > .swap { position: absolute; opacity: 0; transition: opacity .15s; } .frame:hover > .swap, .frame > .swap:focus-within { opacity: 1; } .frame > .swap::before { content: ''; position: absolute; }
-.swap.across { right: 96px; bottom: calc(100% + 12px); } .swap.across::before { inset: 100% 0 -14px; }
-.swap.down { right: calc(100% + 14px); bottom: 4%; flex-direction: column; } .swap.down > span { width: auto; min-width: 36px; padding: 3px 0; } .swap.down::before { inset: 0 -16px 0 100%; }
+.swap.across { right: 190px; bottom: calc(100% + 12px); } .swap.across::before { inset: 100% 0 -14px; }
+.swap.down { right: calc(100% + 14px); bottom: 31%; flex-direction: column; } .swap.down > span { width: auto; min-width: 36px; padding: 3px 0; } .swap.down::before { inset: 0 -16px 0 100%; }
 @media (hover: none) { .frame > .swap { opacity: 1; } }
 
-.titled { align-items: flex-start; } .acts { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; } .acts .bar { margin-top: 0; }
+.acts { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 
-/* Thumben i Förslag, nere till höger på bilden */
-.frame { position: relative; } .thumbs { position: absolute; right: 2.4%; bottom: 4%; width: 46%; display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); justify-content: end; align-items: start; gap: 14px; } .tpick { display: block; padding: 0; border: 0; border-radius: 8px; text-align: left; } .tpick .info { display: block; margin-top: 7px; color: #e6e6e6; text-shadow: 0 1px 3px #000, 0 0 8px #000; white-space: nowrap; }
-.tbox { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--panel); outline: 2px solid transparent; outline-offset: 3px; box-shadow: 0 0 0 1px #ffffff40; } .tbox > img { width: 100%; height: 100%; object-fit: cover; } .tbox .none { font-size: 13px; color: var(--muted); } .tbox [hidden] { display: none; } .tbox.loading { animation: blink .9s ease-in-out infinite alternate; }
+/* Under bilden i Förslag: thumbs och knappar, en bit upp över kanten */
+.deck { position: relative; display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin: -62px 38px 0; } .deck .thumbs { flex: 1; } .deck .acts { flex: none; gap: 10px; align-items: stretch; align-self: stretch; margin-top: -64px; } .deck .acts .big:not(.primary, .filled) { background: #101010b3; } .deck .acts button { justify-content: center; } .deck .acts .plain { align-self: flex-end; margin-top: auto; padding: 0; border: 0; font-size: 12px; line-height: inherit; }
+.browse .stage .logo, .browse .stage .name { left: 7.4%; bottom: 31%; }
+.browse > .top { gap: 10px; } .top h1 { font-size: 18px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .top .muted { flex: none; } .browse .push { margin-left: 0; } .top .left { margin-left: auto; }
+.frame { position: relative; } .thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 195px)); align-items: start; gap: 16px; } .tpick { display: block; padding: 0; border: 0; border-radius: 8px; text-align: left; } .tpick .info { display: block; margin-top: 7px; color: var(--muted); }
+.tbox { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--panel); outline: 2px solid transparent; outline-offset: 3px; } .tbox > img { width: 100%; height: 100%; object-fit: cover; } .tbox .none { font-size: 13px; color: var(--muted); padding: 0 8px; white-space: normal; text-align: center; } .tbox [hidden] { display: none; } .tbox.loading { animation: blink .9s ease-in-out infinite alternate; }
 button.tpick:hover:not(:disabled) .tbox { outline-color: #616161; } button.tpick[aria-pressed=true] .tbox { outline-color: var(--accent) !important; }
-.tones > span:not(.none) { flex: 1; height: 100%; padding: 10px; display: flex; align-items: center; justify-content: center; min-width: 0; background: #161616; } .tones > .light { background: #d6d6d6 !important; } .tones img { max-width: 100%; max-height: 60%; } .tones .none { position: absolute; background: #161616e6; padding: 3px 9px; border-radius: 6px; }
+.tones > span:not(.none) { flex: 1; height: 100%; padding: 10px; display: flex; align-items: center; justify-content: center; min-width: 0; background: #161616; } .tones > .light { background: #d6d6d6 !important; } .tones img { max-width: 100%; max-height: 60%; } .tones.bare > span:not(.none) { display: none; }
 
 /* På titelns egen sida är de en rad under logotyperna */
-.section .thumbs { position: static; width: auto; margin: 0; justify-content: stretch; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; } .side .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } .section .tpick .info { color: var(--muted); text-shadow: none; white-space: normal; } .section .tbox { box-shadow: none; }
+.section .thumbs { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; } .side .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 
 /* Kandidaterna: en vald bild har en blå ram en bit utanför */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
@@ -138,10 +140,10 @@ details { margin-top: 18px; border-top: 1px solid var(--faint); } summary { curs
 
 @media (max-width: 860px) {
   header { grid-template-columns: 1fr auto; padding: 0 12px; } header nav { grid-column: 1; } header nav a { padding: 2px 9px 0; font-size: 14px; } #scaninfo:not(.running) { display: none; }
-  .browse { padding-left: 0; } .swap.down { right: auto; left: 0; bottom: auto; position: static !important; flex-direction: row; justify-content: center; margin-top: 10px; } .swap.down > span { width: 96px; } .swap.across { right: 80px; }
+  .browse { padding-left: 0; } .frame { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; } .frame > .swap { position: static; flex-direction: row; } .frame > .swap > span { width: 70px; padding: 0; }
   .two { display: block; } .two.stacked .fewer.back { display: none; } .glance .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .section .thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .thumbs { position: static; width: auto; margin-top: 14px; justify-content: start; grid-template-columns: repeat(3, minmax(0, 1fr)); } .tpick .info { white-space: normal; }
+  .browse .stage .logo, .browse .stage .name { bottom: 14%; } .deck { display: block; margin: 14px 0 0; } .thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .deck .acts { margin-top: 18px; } .deck .acts .plain { align-self: center; margin-top: 8px; padding: 6px; font-size: 14px; }
   #view { padding: 18px 14px 40px; } .tr { grid-template-columns: minmax(0, 1fr) auto; } .tr > :nth-child(n+2):not(:last-child) { display: none; } .stage { aspect-ratio: 16 / 10; border-radius: 12px; } .srow { grid-template-columns: 44px 90px minmax(0, 1fr); } .keys { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .dots span { opacity: 1; } }

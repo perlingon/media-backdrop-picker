@@ -76,10 +76,10 @@ function detailPage(view, id) {
       logo: !showNew || chosen.logo === 'current' ? currentLogo(id, logos) : c ? { src: cropUrl(id, c), seen: c.seen, cropped: true } : null });
     take.disabled = saving || !item || item.busy; auto.disabled = saving || !item || item.busy; undo.hidden = !(item?.taken || logos?.choice);
     undo.disabled = saving || item?.busy;
-    picks.show({ id, thumbs, what: showNew ? thumbFor() : thumbs?.ours ? 'made' : 'kept', turn, backdrop: item && path && item.current[0] !== path ? path : null,
+    picks.show({ id, thumbs, what: showNew ? thumbFor() : !thumbs?.ours ? 'kept' : thumbs.url ? { url: thumbs.url } : 'made', turn, backdrop: item && path && item.current[0] !== path ? path : null,
       logo: !item || !logos ? undefined : chosen.logo === 'current' && !currentLogo(id, logos) ? null : chosen.logo });
   }
-  const thumbFor = () => chosen.thumb || thumbs?.gets;
+  const thumbFor = () => chosen.thumb || thumbDefault(thumbs);
   const pick = more => { chosen = { ...chosen, ...more }; showNew = true; preview(); };
   function heading() {
     head.textContent = item.name; sub.replaceChildren([item.year, kindOf(item), seasons?.length ? `${seasons.length} säsong${seasons.length === 1 ? '' : 'er'}` : null].filter(Boolean).join(' · '));
@@ -172,7 +172,7 @@ function detailPage(view, id) {
     try {
       if (what === 'take') {
         const same = chosen.backdrop === undefined || item.override === chosen.backdrop;
-        await post(`api/title/${id}/take`, { ...logos && { logo: chosen.logo }, ...!same && { backdrop: chosen.backdrop }, ...chosen.thumb && { thumb: chosen.thumb } });
+        await post(`api/title/${id}/take`, { ...logos && { logo: chosen.logo }, ...!same && { backdrop: chosen.backdrop }, ...(chosen.thumb || thumbFor()?.url) && { thumb: thumbFor() } });
       } else await post(`api/title/${id}/undo`);
       loadTitles().catch(() => {});
       if (gone) return;
@@ -209,7 +209,7 @@ function detailPage(view, id) {
     const r = await api(`api/item/${id}?quick`);
     if (gone) return;
     item = r; chosen = { backdrop: undefined, logo: 'current' }; turn++; arrange();
-    api(`api/title/${id}/thumb`).then(t => { if (!gone) { thumbs = t; preview(); } }).catch(() => {});
+    const mine = turn; loadThumbs(id, () => gone || mine !== turn && !item, t => { thumbs = t; preview(); });
     heading(); backdrops(); preview(); follow();
     await loadLogos().catch(e => { if (!gone) lg.body.replaceChildren(el('div', 'empty', e.message)); });
     if (again || gone || item.type !== 'Series') return;
@@ -223,7 +223,7 @@ function detailPage(view, id) {
     key(e) {
       if (e.key === 'f') return stage.fullscreen(), true;
       if (e.key === 'n') { showNew = !showNew; preview(); return true; }
-      if (e.key === 't' && thumbs && logos && chosen.logo && (chosen.logo !== 'current' || currentLogo(id, logos))) { pick({ thumb: thumbFor() === 'made' ? 'kept' : 'made' }); return true; }
+      if (e.key === 't' && thumbs && logos && chosen.logo && (chosen.logo !== 'current' || currentLogo(id, logos))) { pick({ thumb: picks.other() }); return true; }
       return false;
     },
   };
