@@ -63,7 +63,10 @@ function suggestPage(view) {
   // Enter ska spara även efter ett klick här
   today.onmousedown = e => e.preventDefault();
   acts.append(take, today, button('Öppna alla bilder', () => openTitle(title.id), { cls: 'plain' })); deck.append(picks.node, acts);
-  for (const [k, t] of [['↵', 'Använd eller behåll'], ['← →', 'Byt backdrop'], ['↑ ↓', 'Byt logo'], ['N', 'Nuvarande eller förslaget'], ['H', 'Hoppa över'], ['Z', 'Ångra'], ['T', 'Byt thumb'], ['F', 'Helskärm']]) { const s = el('span'); s.append(el('kbd', null, k), t); keys.append(s); }
+  // En kolumn för vad som sparas, en för vad som byts och en för vad som visas
+  for (const group of [[['↵', 'Använd eller behåll'], ['H', 'Hoppa över'], ['Z', 'Ångra']], [['← →', 'Byt backdrop'], ['↑ ↓', 'Byt logo'], ['T', 'Byt thumb']], [['N', 'Nuvarande eller förslaget'], ['F', 'Helskärm']]]) {
+    const column = el('div'); for (const [k, t] of group) column.append(el('kbd', null, k), el('span', null, t)); keys.append(column);
+  }
   frame.append(stage.node, backdropSwap, logoSwap); view = view.appendChild(el('div', 'browse')); all.append(frame, deck, keys); view.append(top, all, finished);
   all.hidden = true;
 
