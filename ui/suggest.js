@@ -99,6 +99,7 @@ function suggestPage(view) {
   /** Två lägen: förslaget, eller det som ligger i Jellyfin idag. Knapparna säger vad som händer i det läge man är i */
   function buttons() {
     today.lastChild.textContent = asNow ? 'Visa förslaget' : 'Hur ser det ut idag?'; take.lastChild.textContent = asNow ? 'Behåll som idag' : 'Spara och visa nästa';
+    take.classList.toggle('primary', !asNow); take.classList.toggle('filled', asNow);
     take.title = asNow ? 'Bilden, logotypen och thumben lämnas som de är och titeln blir klar' : '';
   }
   function look(on) { if (data) { asNow = on; preview(); } }
