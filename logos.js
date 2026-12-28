@@ -105,7 +105,7 @@ function bakeable(title, candidates, main, settings) {
   const ranked = rankLogos(title, candidates, small).filter(c => !c.j.reject);
   const own = ranked.find(c => c.url === main?.url) || rankLogos(title, main?.seen ? [{ url: 'own', lang: null, votes: 0, seen: main.seen }] : [], small).find(c => !c.j.reject);
   const tier = own?.j.tier ?? ranked[0]?.j.tier, good = ranked.filter(c => canBake(c.seen) && !c.j.unsure);
-  const same = good.filter(c => c.j.tier === tier || (tier === 0 && c.j.named) || (main?.seen?.text && alike(c.seen.text, main.seen.text) >= ALIKE));
+  const same = good.filter(c => c.j.tier === tier || (tier === 0 && c.j.tier === 3 && c.j.named) || (main?.seen?.text && alike(c.seen.text, main.seen.text) >= ALIKE));
   return [...same, ...good.filter(c => !same.includes(c) && c.j.tier < tier)].slice(0, 5).map(c => ({ url: c.url, seen: c.seen }));
 }
 
