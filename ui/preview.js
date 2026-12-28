@@ -161,17 +161,10 @@ function makeStage({ nextPicture, nextLogo } = {}) {
       if (now.logos) { at.classList.add('turns'); at.addEventListener('click', e => { e.stopPropagation(); nextLogo(); }); }
       front.append(at);
     } else { const n = el('div', 'name', now.name); n.style.position = 'absolute'; front.append(n); }
-    if (now.seasons?.length) {
-      const box = el('div', 'posters');
-      const some = now.seasons.filter(s => s.poster);
-      some.slice(0, 5).forEach(s => { const d = el('div'), i = el('img'); i.alt = s.name; i.src = `poster/${s.id}?h=300&tag=${s.poster}`; d.append(i, el('span', null, s.name.replace(/^(säsong|season)\s*/i, 'S'))); box.append(d); });
-      if (some.length > 5) box.append(el('span', null, '+' + (some.length - 5)));
-      front.append(box);
-    }
   }
   const stage = {
     node,
-    /** { name, backdrop: { id, tag } | { path } | null, logo: { src, seen, cropped } | null, seasons, pictures, logos }
+    /** { name, backdrop: { id, tag } | { path } | null, logo: { src, seen, cropped } | null, pictures, logos }
      *  pictures och logos: finns det fler att bläddra bland? */
     async show(next) {
       const same = now && JSON.stringify(now.backdrop) === JSON.stringify(next.backdrop); now = next;

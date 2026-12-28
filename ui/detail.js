@@ -25,9 +25,37 @@ function detailPage(view, id) {
   top.append(crumb); name.append(head, sub); acts.append(undo, auto, take); under.append(name, acts); stage.node.append(seg);
   const section = title => { const s = el('section', 'section'), r = el('div', 'row'), body = el('div'); r.append(el('h2', null, title)); s.append(r, body); return { s, r, body }; };
   const bd = section('Backdrop'), lg = section('Logotyp');
-  const seasonsAt = el('div');
-  view.append(top, stage.node, under, bd.s, lg.s, seasonsAt);
+  // Serier med säsonger: säsongerna till vänster och fyra av varje till höger, tills man öppnar en av dem i full bredd
+  const wide = el('div'), two = el('div'), side = el('div', 'side'), seasonsAt = el('div'), opened = new Set();
+  two.append(side, seasonsAt); view.append(top, stage.node, under, wide, two); arrange();
   bd.body.innerHTML = '<div class="empty">Hämtar bilder från TMDB' + DOTS + '</div>'; lg.body.innerHTML = '<div class="empty">Hämtar logotyper' + DOTS + '</div>';
+
+  // ---------- kolumnerna ----------
+  function arrange() {
+    const columns = (item || titleOf(id))?.type === 'Series' && !(seasons && !seasons.length), all = [bd, lg], few = all.filter(x => columns && !opened.has(x));
+    wide.append(...all.filter(x => !few.includes(x)).map(x => x.s)); side.append(...few.map(x => x.s));
+    two.classList.toggle('two', few.length > 0);
+  }
+  const few = x => x.s.parentNode === side;
+  function open(x, on) {
+    const y = x.s.getBoundingClientRect().top;
+    if (on) opened.add(x); else opened.delete(x);
+    arrange(); backdrops(); logoCards(); hold(x.s, y);
+    x.s.querySelector(on ? '.fewer' : '.showall')?.focus({ preventScroll: true });
+    if (on) toTop(x.s);
+  }
+  function expand(on) {
+    const s = seasonsAt.firstChild, y = s.getBoundingClientRect().top;
+    two.classList.toggle('stacked', on); hold(s, y); s.querySelector(on ? '.fewer' : '.showall').focus({ preventScroll: true });
+    if (on) toTop(s); else if (s.getBoundingClientRect().top < 70) toTop(under);
+  }
+  /** Fyra kort, det valda är alltid med. De går inte att välja här, ett klick visar alla */
+  function glance(x, cards, chosen) {
+    const at = cards.findIndex(chosen), box = el('div', 'glance'), grid = el('div', 'grid'), all = button('Visa alla', () => open(x, true), { cls: 'showall', label: `Visa alla: ${x === bd ? 'backdrops' : 'logotyper'}` });
+    grid.inert = true; grid.append(...at > 3 ? [...cards.slice(0, 3), cards[at]] : cards.slice(0, 4)); box.append(grid, all);
+    return box;
+  }
+  const fewer = x => { if (opened.has(x) && item?.type === 'Series' && seasons?.length !== 0) x.r.append(button('Visa färre', () => open(x, false), { cls: 'fewer push' })); };
 
   // ---------- förhandsvisningen ----------
   const candidate = key => logos?.candidates.find(c => c.key === key);
@@ -39,7 +67,7 @@ function detailPage(view, id) {
     const path = chosen.backdrop === 'auto' ? firstAuto()?.path : chosen.backdrop, c = candidate(chosen.logo);
     seg.set(showNew);
     const now = tag ? { id, tag } : null;
-    stage.show({ name: item?.name || t?.name || '', seasons, backdrop: showNew && path && !(item && item.current[0] === path) ? { path } : now,
+    stage.show({ name: item?.name || t?.name || '', backdrop: showNew && path && !(item && item.current[0] === path) ? { path } : now,
       logo: !showNew || chosen.logo === 'current' ? currentLogo(id, logos) : c ? { src: cropUrl(id, c), seen: c.seen, cropped: true } : null });
     take.disabled = saving || !item || item.busy; auto.disabled = saving || !item || item.busy; undo.hidden = !(item?.taken || logos?.choice);
     undo.disabled = saving || item?.busy;
@@ -56,6 +84,7 @@ function detailPage(view, id) {
     const body = bd.body, SHOW = 8, list = item.backdrops, path = chosen.backdrop === 'auto' ? firstAuto()?.path : chosen.backdrop;
     bd.r.replaceChildren(el('h2', null, 'Backdrop'), el('span', 'tag', list.length ? String(list.length) : ''));
     if (item.override) { const p = el('span', 'tag push row'); p.append(icon('pin', 14), 'Eget val'); bd.r.append(p); }
+    fewer(bd);
     body.replaceChildren();
     if (item.pending?.length) {
       item.pending.forEach(p => { if (!steps.includes(p)) steps.push(p); });
@@ -84,6 +113,7 @@ function detailPage(view, id) {
       return c;
     };
     const grid = cards => { const g = el('div', 'grid'); g.append(...cards.map(card)); return g; };
+    if (few(bd)) return body.append(glance(bd, list.map(card), c => c.classList.contains('preview')));
     body.append(grid(list.slice(0, SHOW)));
     const rest = list.slice(SHOW), plain = rest.filter(b => b.lang === null), text = rest.filter(b => b.lang !== null);
     if (!rest.length) return;
@@ -99,7 +129,7 @@ function detailPage(view, id) {
   function logoCards() {
     const list = logos?.candidates || [], good = list.filter(c => !c.reject), bad = list.filter(c => c.reject);
     lg.r.replaceChildren(el('h2', null, 'Logotyp'), el('span', 'tag', list.length ? String(list.length) : ''));
-    lg.body.replaceChildren();
+    fewer(lg); lg.body.replaceChildren();
     // Det egna valet är samma fil som kandidaten, annars får den i Jellyfin ett eget kort
     const mine = logos?.choice?.changed && list.find(c => c.url === logos.choice.url);
     const card = (value, box, seen, lines, title) => {
@@ -117,6 +147,7 @@ function detailPage(view, id) {
     const grid = el('div', 'grid logos'), cards = good.map(one), now = currentLogo(id, logos);
     if (now && !mine) cards.splice(suggested() ? 1 : 0, 0, card('current', logoBox(now.src, now.seen), now.seen, ['Nu i Jellyfin', facts(logos.current)]));
     cards.push(card(now ? null : 'current', el('span', null, 'Ingen logotyp'), null, [now ? null : 'Nu i Jellyfin', 'Titeln visas som text']));
+    if (few(lg)) return lg.body.append(glance(lg, cards, c => c.getAttribute('aria-pressed') === 'true'));
     grid.append(...cards); lg.body.append(grid);
     if (bad.length) { const d = el('details'), g = el('div', 'grid logos'); d.open = rejectedOpen; d.ontoggle = () => { rejectedOpen = d.open; }; g.append(...bad.map(one)); d.append(el('summary', null, `Bortvalda (${bad.length})`), g); lg.body.append(d); }
   }
@@ -168,11 +199,11 @@ function detailPage(view, id) {
   async function load(again) {
     const r = await api(`api/item/${id}?quick`);
     if (gone) return;
-    item = r; chosen = { backdrop: undefined, logo: 'current' };
+    item = r; chosen = { backdrop: undefined, logo: 'current' }; arrange();
     heading(); backdrops(); preview(); follow();
     await loadLogos().catch(e => { if (!gone) lg.body.replaceChildren(el('div', 'empty', e.message)); });
     if (again || gone || item.type !== 'Series') return;
-    seasonsAt.append(seasonSection(item, list => { seasons = list; heading(); preview(); }));
+    seasonsAt.append(seasonSection(item, list => { seasons = list; heading(); if (!list.length) { arrange(); backdrops(); if (logos) logoCards(); } }, expand));
   }
   preview();
   load().catch(e => { if (!gone) bd.body.replaceChildren(el('div', 'empty', 'Fel: ' + e.message)); });

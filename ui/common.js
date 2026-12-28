@@ -22,6 +22,9 @@ function button(text, act, { cls = '', before, after, label } = {}) {
   return b;
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2800); }
+/** Håller något på samma höjd i fönstret när sidan runt om har ändrats */
+const hold = (node, top) => scrollBy({ top: node.getBoundingClientRect().top - top, behavior: 'instant' });
+const toTop = node => node.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 const failed = e => toast('Fel: ' + e.message);
 async function api(url, opts = {}) {
   const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts }), j = await r.json().catch(() => ({}));
