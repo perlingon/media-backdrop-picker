@@ -6,6 +6,7 @@
 //                                chosen = the title's first backdrop, other = its second, so that the card isn't the same picture
 // DATA_DIR/thumbs/made.json      by item id: { tag, sha, from, sources, at, before }: which thumb is ours, what it was made of
 //                                (from = the tags then, sources = the files themselves) and the copy, null if there was none
+// DATA_DIR/thumbs/choices.json   by item id: 'made' or 'kept', what the user has picked for a title. It goes before the mode
 // DATA_DIR/thumbs/backup/        the copies
 //
 // The mode says how it should be, so a title whose thumb no longer should be ours gets its old one back.
@@ -19,7 +20,7 @@ const RETRY = 10 * 60e3;             // a title that failed is left alone this l
 /** logoOf(item): { version, data } of a logo made for being baked in, or null for the title's own. finished(id): is there nothing left to decide about the title? mirrored(item, tag): how the backdrop is shown, null while
  *  that is being worked out. written(id): called when the media server has a new thumb */
 function createThumbs({ media, matcher, dir, finished, logoOf = async () => null, mirrored = async () => false, written = () => {}, log = console, patience = 180e3, pause = 1000 }) {
-  const ROOT = path.join(dir, 'thumbs'), SETTINGS = path.join(ROOT, 'settings.json'), MADE = path.join(ROOT, 'made.json'), BACKUP = path.join(ROOT, 'backup');
+  const ROOT = path.join(dir, 'thumbs'), SETTINGS = path.join(ROOT, 'settings.json'), MADE = path.join(ROOT, 'made.json'), CHOICES = path.join(ROOT, 'choices.json'), BACKUP = path.join(ROOT, 'backup');
   fs.mkdirSync(BACKUP, { recursive: true });
   const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
   const write = (f, o) => { fs.writeFileSync(f + '.tmp', JSON.stringify(o)); fs.renameSync(f + '.tmp', f); };
@@ -28,7 +29,10 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
   if (!BACKDROPS.includes(which)) which = 'chosen';
   /** The number of the backdrop to use. One that is alone is used anyway */
   const nr = item => which === 'other' && item.backdropTags.length > 1 ? 1 : 0;
-  const made = read(MADE) || {}, failed = new Map();
+  const made = read(MADE) || {}, choices = read(CHOICES) || {}, failed = new Map();
+  /** How it should be for one title: as picked, else as the mode says */
+  const modeOf = id => choices[id] === 'made' ? 'prefer' : choices[id] === 'kept' ? 'off' : mode;
+  const forget = id => { if (id in choices) { delete choices[id]; write(CHOICES, choices); } };
   const save = () => write(MADE, made);
   const sha = b => crypto.createHash('sha256').update(b).digest('hex').slice(0, 32);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -51,7 +55,7 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
   /** Whether the thumb the title has is ours, by its tag */
   const isOurs = item => !!item.imageTags?.Thumb && made[item.id]?.tag === item.imageTags.Thumb;
   /** Whether the title's thumb is, or is about to be, one of ours: such a card can follow a mirrored backdrop */
-  const owns = item => isOurs(item) || (mode === 'prefer' && !!item.imageTags?.Logo && !!item.backdropTags?.length && finished(item.id));
+  const owns = item => isOurs(item) || (modeOf(item.id) === 'prefer' && !!item.imageTags?.Logo && !!item.backdropTags?.length && finished(item.id));
   /** The media server can give a file a new tag though nothing has changed in it. Known again by what is in it */
   async function settle(item) {
     const m = made[item.id], tag = item.imageTags?.Thumb;
@@ -72,11 +76,21 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
     return true;
   }
 
+  /** media-image-matcher's drawing of a thumb. backdrop and logo are { url } or { image: base64 } */
+  async function draw(backdrop, logo, mirror) {
+    const r = await fetch(matcher + '/thumb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60000), body: JSON.stringify({ backdrop, logo, mirror }) });
+    if (r.status === 404 || r.status === 501) throw new Error('media-image-matcher saknar /thumb och behöver uppdateras');
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('media-image-matcher: ' + (answer.error || r.status));
+    return Buffer.from(answer.image, 'base64');
+  }
+
   /** Makes the title's thumb what it should be. Returns made, restored, ok or none */
   async function make(id, rules) {
     let item = await media.getItem(id);
     if (!item) return 'none';
     await settle(item);
+    const mode = modeOf(id);
     const ready = i => !!i.imageTags?.Logo && i.backdropTags.length > 0;
     const others = i => !!i.imageTags?.Thumb && !isOurs(i);
     // Ours stays while the title waits for a new decision, but not when what it was made of is gone
@@ -97,18 +111,14 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
       const now = await media.getItem(id);
       if (!now || now.backdropTags[nr(now)] !== item.backdropTags[nr(item)] || now.imageTags.Logo !== item.imageTags.Logo) { add(id); return 'none'; }    // changed meanwhile
       await settle(now);
-      if (mode === 'off' || (mode === 'missing' && others(now))) return 'none';
+      if (modeOf(id) === 'off' || (modeOf(id) === 'missing' && others(now))) return 'none';
       const baked = await logoOf(now), stamp = i => [i.backdropTags[nr(i)], baked?.version || i.imageTags.Logo, mirror, rules].join('|');
       const old = made[id], from = stamp(now), ours = isOurs(now);
       if (ours && old.from === from) return 'ok';
       const backdrop = (await picture(id, 'Backdrop', now.backdropTags[nr(now)], nr(now))).data, logo = baked?.data || (await picture(id, 'Logo', now.imageTags.Logo)).data;
       const sources = [sha(backdrop), sha(logo), mirror, rules].join('|');
       if (ours && old.sources === sources) { old.from = from; save(); return 'ok'; }          // only the tags are new
-      const r = await fetch(matcher + '/thumb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({ backdrop: { image: backdrop.toString('base64') }, logo: { image: logo.toString('base64') }, mirror }) });
-      const answer = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error('media-image-matcher: ' + (answer.error || r.status));
-      const data = Buffer.from(answer.image, 'base64');
+      const data = await draw({ image: backdrop.toString('base64') }, { image: logo.toString('base64') }, mirror);
       let before = ours ? old.before : null;
       if (others(now)) {                                                    // the copy is always of the latest that wasn't ours
         const theirs = await picture(id, 'Thumb', now.imageTags.Thumb), file = `${id}-${Date.now()}`;
@@ -155,25 +165,27 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
     working = false;
   }
   function changed(id) {
-    if (mode === 'off' && !made[id]) return;
+    if (modeOf(id) === 'off' && !made[id]) return;
     if (Date.now() - (failed.get(id) || 0) > RETRY) add(id);
   }
 
   // ---------- the library ----------
+  const active = () => mode !== 'off' || Object.keys(made).length > 0 || Object.values(choices).includes('made');
   let job = { running: false, done: 0, total: 0, made: 0, restored: 0, failed: 0, stopped: false, error: null, finished: null };
   async function run() {
     if (job.running) return;
     const mine = job = { running: true, done: 0, total: 0, made: 0, restored: 0, failed: 0, stopped: false, error: null, finished: null };
     try {
-      const items = mode === 'off' && !Object.keys(made).length ? [] : await media.listItems({ kinds: ['movie', 'series'] });
-      const rules = mode === 'off' || !items.length ? null : await rulesNow();
-      const todo = items.filter(i => made[i.id] || (mode !== 'off' && finished(i.id) && i.imageTags?.Logo && i.backdropTags.length && (mode === 'prefer' || !i.imageTags.Thumb)));
+      const items = !active() ? [] : await media.listItems({ kinds: ['movie', 'series'] });
+      const todo = items.filter(i => made[i.id] || (modeOf(i.id) !== 'off' && finished(i.id) && i.imageTags?.Logo && i.backdropTags.length && (modeOf(i.id) === 'prefer' || !i.imageTags.Thumb)));
+      const rules = todo.some(i => modeOf(i.id) !== 'off') ? await rulesNow() : null;
       // Titles that are gone, but never on an empty list
       const live = new Set(items.map(i => i.id));
       if (items.length) for (const id of Object.keys(made)) if (!live.has(id)) {
         if (made[id].before) fs.rmSync(path.join(BACKUP, made[id].before.file), { force: true });
         delete made[id]; save();
       }
+      if (items.length) for (const id of Object.keys(choices)) if (!live.has(id)) forget(id);
       mine.total = todo.length;
       let inARow = 0;
       for (const it of todo) {
@@ -190,9 +202,23 @@ function createThumbs({ media, matcher, dir, finished, logoOf = async () => null
     mine.running = false; mine.finished = Date.now();
   }
 
-  return { run, changed, owns, settle, stop: () => { job.stopped = true; }, job: () => job, active: () => mode !== 'off' || Object.keys(made).length > 0,
+  return { run, changed, owns, settle, draw, active, stop: () => { job.stopped = true; }, job: () => job,
+    /** 'made' = ours, 'kept' = the one that was there, or none. The thumb itself follows when changed() is called */
+    choose(id, what) { choices[id] = what; failed.delete(id); write(CHOICES, choices); },
+    /** What there is to pick from: is there one that isn't ours, is ours the one in use, and which one the title gets if nobody picks */
+    options(item) {
+      const kept = isOurs(item) ? !!made[item.id].before : !!item.imageTags?.Thumb, m = modeOf(item.id);
+      return { kept, ours: isOurs(item), gets: m === 'prefer' || (m === 'missing' && !kept) ? 'made' : 'kept', other: which === 'other' };
+    },
+    /** The one that isn't ours, as { data, type }, or null */
+    async kept(item) {
+      if (!isOurs(item)) return item.imageTags?.Thumb ? picture(item.id, 'Thumb', item.imageTags.Thumb) : null;
+      const b = made[item.id].before;
+      return b && { data: fs.readFileSync(path.join(BACKUP, b.file)), type: b.type };
+    },
     /** Back to the thumb that was there before ours */
     undo: async id => {
+      forget(id);
       if (!made[id]) return false;
       const item = await media.getItem(id);
       if (!item) return false;

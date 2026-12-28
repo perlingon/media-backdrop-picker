@@ -236,12 +236,13 @@ function createLogos({ media, matcher, dir, find, log = console, changed = () =>
     const { candidates: _, ...rest } = d;
     return { ...rest, status, pick: pick && { url: pick.url, key: keyOf(pick.url) }, choice: choices[id] || null, candidates: ranked.map(({ j, ...c }) => ({ ...c, key: keyOf(c.url), reject: j.reject || null, unsure: !!j.unsure })) };
   }
-  /** What the one-tone versions of the title's logo are made from. A title that waits for a decision gets them from the suggestion */
-  function bakeSources(id) {
+  /** What the one-tone versions of the title's logo are made from. A title that waits for a decision gets them from the suggestion.
+   *  url = as if that candidate were chosen, 'current' = as if the one that is there were kept */
+  function bakeSources(id, url) {
     const d = read(fileOf(id)), c = choices[id];
-    if (!d || (c && c.url === null)) return [];                           // no logo is wanted
-    const { pick, status } = suggest(d), mine = c?.changed && d.candidates.find(x => x.url === c.url);
-    const main = mine || (!c && pick && status !== 'same' ? pick : d.current && { tag: d.current.tag, seen: d.current.seen });
+    if (!d || (!url && c && c.url === null)) return [];                           // no logo is wanted
+    const { pick, status } = suggest(d), keep = url === 'current', mine = (keep ? c?.changed : url || c?.changed) && d.candidates.find(x => x.url === (keep || !url ? c.url : url));
+    const main = mine || (!keep && !c && pick && status !== 'same' ? pick : d.current && { tag: d.current.tag, seen: d.current.seen });
     return bakeable(d, d.candidates, main && (main.url ? { url: main.url, seen: main.seen } : main), settings);
   }
   function change(body) {

@@ -3,8 +3,8 @@ const smallUrl = c => c.thumb || c.url.replace('/t/p/original/','/t/p/w300/').re
 const posterThumb=b=>/\/t\/p\/[^/]+\//.test(b.url)?b.url.replace(/\/t\/p\/[^/]+\//,'/t/p/w500/'):(b.url.includes('/fanart/')?b.url:smallUrl(b));
 // Sök och byt säsongsaffisch – sorterat efter hur väl stilen går igen i övriga säsonger
 async function togglePosters(row,se,btn,rerender,seriesId){
-  if(row._popen){ row._popen.remove(); row._popen=null; btn.textContent='Byt poster'; return; }
-  const box=el('div','scands posters'); box.append(el('div','empty','Söker affischer och jämför stilen mellan säsongerna… (första gången per serie kan ta en stund)')); row.append(box); row._popen=box; btn.textContent='Stäng';
+  if(row._popen){ row._popen.remove(); row._popen=null; btn.textContent='Byt poster'; row._changed(false); return; }
+  const box=el('div','scands posters'); box.append(el('div','empty','Söker affischer och jämför stilen mellan säsongerna… (första gången per serie kan ta en stund)')); row.append(box); row._popen=box; btn.textContent='Stäng'; row._changed(true);
   let c; try{ c=await api('api/season/'+se.id+'/posters'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
   box.innerHTML='';
   if(!c.length){ box.append(el('div','empty','Inga affischer hittades för säsongen')); return; }
@@ -48,24 +48,26 @@ function zoom(src, se, wide) {
 document.addEventListener('click',()=>closeZoom());
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeZoom(); });
 addEventListener('scroll',()=>closeZoom(),{passive:true,capture:true});
-/** loaded får listan varje gång den hämtats */
-function seasonSection(it, loaded){
+/** loaded får listan varje gång den hämtats. expand(true) ger listan hela bredden, där knapparna finns */
+function seasonSection(it, loaded, expand){
+  let last=null;      // säsongen man höll på med, den ligger kvar i fönstret när listan ritas om
   const sec=el('section','section');
   const head=el('div','row'); head.append(el('h2',null,'Säsonger'));
   const fill=el('button',null,'Fyll saknade'); fill.title='Ge varje säsong utan backdrop den bästa träffen (textlösa först)';
   const clr=el('button',null,'Rensa alla'); clr.title='Ta bort backdrops från alla säsonger i serien';
-  fill.classList.add('push'); head.append(fill,clr); sec.append(head);
-  const body=el('div'); { const e0=el('div','empty'); e0.innerHTML='Hämtar säsonger'+DOTS; body.append(e0); } sec.append(body);
+  fill.classList.add('push'); head.append(fill,clr,button('Minimera',()=>expand(false),{cls:'fewer back'})); sec.append(head);
+  const body=el('div'); { const e0=el('div','empty'); e0.innerHTML='Hämtar säsonger'+DOTS; body.append(e0); } const holder=el('div','slist'); holder.append(body,button('Expandera',()=>expand(true),{cls:'showall',label:'Expandera säsongerna'})); sec.append(holder);
   const render=async()=>{
     let list; try{ list=await api('api/item/'+it.id+'/seasons'); }catch(e){ body.innerHTML=''; body.append(el('div','empty','Fel: '+e.message)); return; }
     if(!sec.isConnected) return;
-    body.innerHTML=''; loaded(list);
+    const y=last?.row.getBoundingClientRect().top; body.innerHTML=''; loaded(list);
     if(!list.length){ body.append(el('div','empty','Inga säsonger')); return; }
     const SPEC=x=>!/^(season|säsong|series|serie|staffel|saison|temporada|sæson|sesong)\s*\d+$/i.test(String(x.name||'').trim());
     list=[...list.filter(x=>!SPEC(x)),...list.filter(SPEC)]; let gapDone=false;
     for(const se of list){
       if(!gapDone&&SPEC(se)&&list.some(x=>!SPEC(x))){ gapDone=true; body.append(el('div','sgap')); }
-      const row=el('div','srow');
+      const row=el('div','srow'); if(last?.id===se.id) last.row=row;
+      row._changed=on=>{ const y=row.getBoundingClientRect().top; last={id:se.id,row}; hold(row,y); if(on) toTop(row); };
       const fr=el('div','sframe');
       if(se.backdrops){ const img=el('img'); img.src=`img/${se.id}/0?w=200&tag=${se.tag}`; fr.append(img); fr.classList.add('zoomable'); fr.onclick=ev=>{ ev.stopPropagation(); zoom(fr,se,true); }; } else fr.textContent='Ingen backdrop';
       const name=el('div',null,se.name); name.append(el('div','info', se.backdrops?`${se.backdrops} backdrop${se.backdrops>1?'s':''}`:''));
@@ -76,8 +78,8 @@ function seasonSection(it, loaded){
       row.append(pv,fr,name,pbtn,pick); body.append(row);
       pbtn.onclick=()=>togglePosters(row,se,pbtn,render,it.id);
       pick.onclick=async()=>{
-        if(row._open){ row._open.remove(); row._open=null; pick.textContent='Byt backdrop'; return; }
-        const box=el('div','scands'); box.append(el('div','empty','Söker och jämför med säsongsaffischen… (första gången per serie kan ta en halv minut)')); row.append(box); row._open=box; pick.textContent='Stäng';
+        if(row._open){ row._open.remove(); row._open=null; pick.textContent='Byt backdrop'; row._changed(false); return; }
+        const box=el('div','scands'); box.append(el('div','empty','Söker och jämför med säsongsaffischen… (första gången per serie kan ta en halv minut)')); row.append(box); row._open=box; pick.textContent='Stäng'; row._changed(true);
         let c; try{ c=await api('api/season/'+se.id+'/candidates'); }catch(e){ box.innerHTML=''; box.append(el('div','empty','Fel: '+e.message)); return; }
         box.innerHTML='';
         if(!c.length){ box.append(el('div','empty','Inga backdrops hittades för säsongen')); return; }
@@ -128,6 +130,7 @@ function seasonSection(it, loaded){
         }
       };
     }
+    if(last?.row.isConnected) hold(last.row,Math.max(74,Math.min(y,innerHeight/2)));
   };
   fill.onclick=async()=>{ fill.disabled=true; fill.textContent='Fyller…';
     try{ const r=await api('api/item/'+it.id+'/seasons/fill',{method:'POST'}); toast(`${r.filled} säsonger fick backdrop${r.none?`, ${r.none} utan träffar`:''}`); render(); }

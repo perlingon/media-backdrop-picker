@@ -130,11 +130,13 @@ function bake(which) {
   return bakes.get(key);
 }
 
-/** Den stora bilden överst. show() ritar om det som ändrats, wait() tar bort allt och blinkar tills nästa bild är inläst */
-function makeStage() {
+/** Den stora bilden överst. show() ritar om det som ändrats, wait() tar bort allt och blinkar tills nästa bild är inläst.
+ *  nextPicture och nextLogo: vad som händer vid klick på bilden och på logotypen, om det går att bläddra */
+function makeStage({ nextPicture, nextLogo } = {}) {
   const node = el('div', 'stage'), front = el('div'), note = el('div', 'note'), blank = el('div', 'blank');
   const fullscreen = button('', () => stage.fullscreen(), { cls: 'full', before: 'full', label: 'Helskärm (F)' });
   note.hidden = true; blank.append(el('i'), el('i')); node.append(blank, front, fullscreen, note);
+  node.addEventListener('click', e => { if (now?.pictures && !e.target.closest('button')) nextPicture(); });
   let now = null, turn = 0, behind = 0, canvas = null, drawn = null;
   const shape = () => (node.clientWidth || 1080) / (node.clientHeight || 520);
   function lay(baked, plain) {
@@ -149,25 +151,21 @@ function makeStage() {
     lettering();
   }
   function lettering() {
-    front.replaceChildren();
+    front.replaceChildren(); node.classList.toggle('turns', !!now?.pictures);
     if (!now || !canvas) return;
     if (now.logo) {
       const box = logoBox(now.logo.src, now.logo.seen, now.logo.cropped), a = parseFloat(box.style.getPropertyValue('--a'));
-      box.classList.add('logo'); box.style.width = `min(36%, ${.34 * a / shape() * 100}%)`;
+      // Ytan är lika stor för alla logotyper, så att ett klick till på samma ställe ger nästa
+      const at = el('div', 'logo'); box.style.width = `min(100%, ${.34 * a / shape() / .36 * 100}%)`; at.append(box);
       if (inverts(now.logo.seen, behind)) box.style.filter = 'invert(1)';
-      front.append(box);
+      if (now.logos) { at.classList.add('turns'); at.addEventListener('click', e => { e.stopPropagation(); nextLogo(); }); }
+      front.append(at);
     } else { const n = el('div', 'name', now.name); n.style.position = 'absolute'; front.append(n); }
-    if (now.seasons?.length) {
-      const box = el('div', 'posters');
-      const some = now.seasons.filter(s => s.poster);
-      some.slice(0, 5).forEach(s => { const d = el('div'), i = el('img'); i.alt = s.name; i.src = `poster/${s.id}?h=300&tag=${s.poster}`; d.append(i, el('span', null, s.name.replace(/^(säsong|season)\s*/i, 'S'))); box.append(d); });
-      if (some.length > 5) box.append(el('span', null, '+' + (some.length - 5)));
-      front.append(box);
-    }
   }
   const stage = {
     node,
-    /** { name, backdrop: { id, tag } | { path } | null, logo: { src, seen, cropped } | null, seasons } */
+    /** { name, backdrop: { id, tag } | { path } | null, logo: { src, seen, cropped } | null, pictures, logos }
+     *  pictures och logos: finns det fler att bläddra bland? */
     async show(next) {
       const same = now && JSON.stringify(now.backdrop) === JSON.stringify(next.backdrop); now = next;
       if (same) return lettering();

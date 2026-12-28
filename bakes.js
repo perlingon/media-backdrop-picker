@@ -86,7 +86,16 @@ function createBakes({ media, matcher, dir, sources, log = console }) {
     mine.running = false;
   }
 
-  return { make, run, stop: () => { job.stopped = true; }, job: () => job,
+  /** { dark, light } as they would be with that candidate as the title's logo, without keeping them. null if none can be made */
+  async function tryOut(id, url) {
+    for (const s of sources(id, url)) {
+      const j = await bake(id, s);
+      if (!j.unsupported) return Object.fromEntries(KINDS.map(k => [k, Buffer.from(j[k], 'base64')]));
+    }
+    return null;
+  }
+
+  return { make, run, tryOut, stop: () => { job.stopped = true; }, job: () => job,
     changed: id => { make(id).catch(e => log.error(`bakad logotyp ${id}: ${e.message}`)); },
     /** { file, version } of a finished one, or null */
     file: (id, kind) => index[id]?.version && KINDS.includes(kind) ? { file: fileOf(id, kind), version: index[id].version } : null };
