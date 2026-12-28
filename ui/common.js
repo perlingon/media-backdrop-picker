@@ -94,6 +94,9 @@ function route() {
   document.querySelectorAll('header nav a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 const openTitle = id => { location.hash = '#/titel/' + id; };
+/** Fick knappen fokus med tangenterna? Efter ett klick på en knapp betyder Enter ändå "spara" i Förslag och på titelns sida */
+let byKey = false;
+addEventListener('focusin', e => { byKey = !!e.target.matches?.(':focus-visible'); });
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
   if (page?.key?.(e)) e.preventDefault();

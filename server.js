@@ -440,7 +440,7 @@ async function takeTitle(it, { logo, backdrop, thumb }) {
   if (thumb) thumbs.changed(it.id);
 }
 async function undoTitle(it) {
-  const done = load(DONEF), d = done[it.id];
+  const d = load(DONEF)[it.id];
   if (d?.backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
   await thumbs.undo(it.id);
   await logos.undo(it.id);
@@ -450,7 +450,8 @@ async function undoTitle(it) {
     startJob(it, () => d.was.paths ? writePaths(it, d.was.paths) : fullApply(it));
   }
   setReviewed(it.id, !!d?.was.reviewed);
-  if (d) { delete done[it.id]; save(DONEF, done); }
+  // Läses om: en annan titel kan ha sparats medan bilderna lades tillbaka
+  if (d) { const now = load(DONEF); delete now[it.id]; save(DONEF, now); }
 }
 
 // ---------- Förhandsvisningen: bilden, masken och bakgrunden som appen ritar dem ----------

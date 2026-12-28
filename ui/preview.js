@@ -193,9 +193,3 @@ function makeStage({ nextPicture, nextLogo, whole } = {}) {
   new ResizeObserver(() => { const s = node.clientWidth + 'x' + node.clientHeight; if (size && s !== size && drawn) lay(drawn.baked, drawn.plain); size = s; }).observe(node);
   return stage;
 }
-/** Nu | Förslag */
-function nowOrNew(labels, act) {
-  const box = el('div', 'seg'), buttons = labels.map((t, i) => { const b = button(t, () => act(!!i)); box.append(b); return b; });
-  box.set = on => buttons.forEach((b, i) => b.setAttribute('aria-pressed', !!i === on));
-  return box;
-}
