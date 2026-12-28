@@ -1,4 +1,4 @@
-// Thumbs nere till höger på bilden, i Förslag och på titelns egen sida: den som finns, den som görs av valen,
+// Thumbs, nere till höger på bilden i Förslag och under logotyperna på titelns egen sida: den som finns, den som görs av valen,
 // och de enfärgade logotyperna som den och andra små bilder får
 /** En bild blinkar tills den är inläst. Utan src står texten där i stället */
 function fill(img, box, src, empty, text, failedText) {

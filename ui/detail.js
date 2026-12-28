@@ -18,23 +18,23 @@ function detailPage(view, id) {
   // backdrop: undefined = den som är nu, 'auto' eller en sökväg. logo: 'current', null = ingen, eller kandidatens nyckel
   let chosen = { backdrop: undefined, logo: 'current' }, thumbs = null, turn = 0;         // chosen.thumb: undefined = som det är
   const steps = [], stage = makeStage(), seg = nowOrNew(['Nu', 'Val'], on => { showNew = on; preview(); });
-  const frame = el('div', 'frame'), picks = thumbPicks(what => pick({ thumb: what })); frame.append(stage.node, picks.node); picks.clear();
+  const picks = thumbPicks(what => pick({ thumb: what })); picks.clear();
   const crumb = button(cameFrom === '#/forslag' ? 'Förslag' : 'Översikt', () => { location.hash = cameFrom; }, { cls: 'plain', before: 'left' });
   const head = el('h1'), sub = el('div', 'muted'), undo = button('Ångra', () => act('undo'), { cls: 'big', before: 'undo' }), take = button('Spara', () => act('take'), { cls: 'big primary', before: 'check' });
   const auto = button('Välj automatiskt', chooseAuto, { cls: 'big' });
   const top = el('div', 'top'), under = el('div', 'under'), name = el('div'), acts = el('div', 'row');
   top.append(crumb); name.append(head, sub); acts.append(undo, auto, take); under.append(name, acts); stage.node.append(seg);
   const section = title => { const s = el('section', 'section'), r = el('div', 'row'), body = el('div'); r.append(el('h2', null, title)); s.append(r, body); return { s, r, body }; };
-  const bd = section('Backdrop'), lg = section('Logotyp');
+  const bd = section('Backdrop'), lg = section('Logotyp'), th = section('Thumb'); th.body.append(picks.node);
   // Serier med säsonger: säsongerna till vänster och fyra av varje till höger, tills man öppnar en av dem i full bredd
   const wide = el('div'), two = el('div'), side = el('div', 'side'), seasonsAt = el('div'), opened = new Set();
-  two.append(side, seasonsAt); view.append(top, frame, under, wide, two); arrange();
+  two.append(side, seasonsAt); view.append(top, stage.node, under, wide, two); arrange();
   bd.body.innerHTML = '<div class="empty">Hämtar bilder från TMDB' + DOTS + '</div>'; lg.body.innerHTML = '<div class="empty">Hämtar logotyper' + DOTS + '</div>';
 
   // ---------- kolumnerna ----------
   function arrange() {
     const columns = (item || titleOf(id))?.type === 'Series' && !(seasons && !seasons.length), all = [bd, lg], few = all.filter(x => columns && !opened.has(x));
-    wide.append(...all.filter(x => !few.includes(x)).map(x => x.s)); side.append(...few.map(x => x.s));
+    wide.append(...all.filter(x => !few.includes(x)).map(x => x.s)); side.append(...few.map(x => x.s)); (few.length ? side : wide).append(th.s);
     two.classList.toggle('two', few.length > 0);
   }
   const few = x => x.s.parentNode === side;
