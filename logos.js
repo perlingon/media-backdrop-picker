@@ -73,7 +73,7 @@ function judge(c, title, s) {
   const text = matches ? 0 : wrong ? 2 : c.lang ? 0 : 1;           // unread letters in the right language are as good as read ones
   const tones = seen.oneTone ? 0 : seen.grey ? 1 : seen.flat ? 2 : 3;
   const look = { mono: tones, few: seen.grey ? 1 + tones : (seen.colours ?? 1) <= FEW ? 0 : 3, none: 0 }[s.colour];
-  return { tier, text, opaque: seen.opaque ? 1 : 0, unsure: !matches && (wrong || !c.lang),
+  return { tier, text, named: latin && best(names.wanted) >= ALIKE, opaque: seen.opaque ? 1 : 0, unsure: !matches && (wrong || !c.lang),
     look: (seen.shadow ? 4 : 0) + look,
     shape: s.shape === 'none' ? 0 : (w / h >= WIDE) === (s.shape === 'wide') ? 0 : 1,
     quality: Math.min(w, 1000) / 1000 + Math.min(c.votes || 0, 10) / 10 };
@@ -97,14 +97,16 @@ function sameLogo(a, b) {
 /** Whether it can be made into one tone without losing anything: only greys or a single colour, and no soft shadow */
 const canBake = seen => !!seen && !seen.empty && !seen.opaque && !seen.shadow && (seen.grey || !!seen.flat);
 /** The logos the one-tone versions can be made from, the best first: the title's own (main: { url } or { tag }, and seen) if it will do,
- *  else others in the same language, or with the same words */
+ *  else those in the same language or with the same words, then in a language that is preferred to it. They are for small sizes, so half the
+ *  size that is asked of a logo is enough */
 function bakeable(title, candidates, main, settings) {
   if (canBake(main?.seen)) return [main];
-  const ranked = rankLogos(title, candidates, { ...settings, colour: 'mono' }).filter(c => !c.j.reject);
-  const own = ranked.find(c => c.url === main?.url) || rankLogos(title, main?.seen ? [{ url: 'own', lang: null, votes: 0, seen: main.seen }] : [], settings).find(c => !c.j.reject);
-  const tier = own?.j.tier ?? ranked[0]?.j.tier;
-  return ranked.filter(c => canBake(c.seen) && !c.j.unsure && (c.j.tier === tier || (main?.seen?.text && alike(c.seen.text, main.seen.text) >= ALIKE)))
-    .slice(0, 3).map(c => ({ url: c.url, seen: c.seen }));
+  const small = { ...settings, colour: 'mono', minWidth: settings.minWidth / 2, minHeight: settings.minHeight / 2 };
+  const ranked = rankLogos(title, candidates, small).filter(c => !c.j.reject);
+  const own = ranked.find(c => c.url === main?.url) || rankLogos(title, main?.seen ? [{ url: 'own', lang: null, votes: 0, seen: main.seen }] : [], small).find(c => !c.j.reject);
+  const tier = own?.j.tier ?? ranked[0]?.j.tier, good = ranked.filter(c => canBake(c.seen) && !c.j.unsure);
+  const same = good.filter(c => c.j.tier === tier || (tier === 0 && c.j.named) || (main?.seen?.text && alike(c.seen.text, main.seen.text) >= ALIKE));
+  return [...same, ...good.filter(c => !same.includes(c) && c.j.tier < tier)].slice(0, 5).map(c => ({ url: c.url, seen: c.seen }));
 }
 
 function readSettings(body, old) {

@@ -72,6 +72,12 @@ test('what the one-tone versions are made from', () => {
   assert.deepEqual(from(sv, sv, shadow, red, mono, en), ['mono', 'red']);
   assert.deepEqual(from(sv, sv, en), []);                          // not in another language
   assert.deepEqual(from(null, en, sv), []);
+  const enColour = logo('en', 'en', seen('LET THE RIGHT ONE IN', colour));
+  assert.deepEqual(from(enColour, enColour, mono), ['mono']);      // but in a better one
+  const unread = logo('unread', 'sv', seen('', colour)), da = logo('da', 'da', seen('LAT DEN RATTE KOMMA IN'));
+  assert.deepEqual(from(unread, unread, da), ['da']);             // the right name, whatever language it is filed under
+  const small = logo('small', 'sv', seen('LAT DEN RATTE KOMMA IN', { box: [0, 0, 300, 90] })), tiny = logo('tiny', 'sv', seen('LAT DEN RATTE KOMMA IN', { box: [0, 0, 200, 60] }));
+  assert.deepEqual(from(sv, sv, tiny, small), ['small']);         // they may be smaller than the title's own
   assert.deepEqual(bakeable(t, [mono, en], { tag: 't', seen: seen('LAT DEN RATTE KOMMA IN', colour) }, DEFAULTS).map(c => c.url), ['mono']);
   assert.deepEqual(bakeable(t, [mono], { tag: 't', seen: seen('LAT DEN RATTE KOMMA IN') }, DEFAULTS).map(c => c.tag), ['t']);
 });
