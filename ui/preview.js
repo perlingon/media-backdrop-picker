@@ -12,6 +12,8 @@ function logoBox(src, seen, isCropped) {
     box.style.setProperty('--a', w / h);
     Object.assign(img.style, { width: W / w * 100 + '%', height: H / h * 100 + '%', left: -x / w * 100 + '%', top: -y / h * 100 + '%' });
   } else { box.style.setProperty('--a', 2.5); Object.assign(img.style, { width: '100%', height: '100%', objectFit: 'contain' }); }
+  // Blinkar tills bilden är inläst
+  if (!img.complete) { box.classList.add('loading'); img.onload = img.onerror = () => box.classList.remove('loading'); }
   box.append(img);
   return box;
 }
@@ -57,6 +59,9 @@ function grain(g) {
 }
 const loadImage = async src => { const im = new Image(); im.src = src; await im.decode(); return im; };
 
+/** Vinjettens steg som [plats, mörker]. Masker som gjordes med ett äldre recept har dem redan så, nyare har { name, at, darkness } */
+const vignetteSteps = v => (Array.isArray(v?.stops) ? v.stops : []).map(s => Array.isArray(s) ? s : [s?.at, s?.darkness]).filter(s => Number.isFinite(s[0]) && Number.isFinite(s[1]));
+
 /** Allt som ritas i en yta. baked = receptet och bilderna, eller null: då bara bilden (plain) med en suddig kopia bakom.
  *  Svarar med hur ljust det är där logotypen ligger, 0 till 1 */
 function paintInto(canvas, baked, plain, shape) {
@@ -89,9 +94,9 @@ function paintInto(canvas, baked, plain, shape) {
     add({ left: pc(lx), top: pc(ly), width: pc(lw), height: pc(lh), mixBlendMode: mode, opacity }, 'img').src = l.src;
   }
   add({ left: pc(p.left), top: pc(p.top), width: pc(p.width), aspectRatio: 16 / 9, ...layoutMask(c.layouts?.detail?.mask) }, 'img').src = baked.image;
-  const v = c.vignette;
-  if (Array.isArray(v?.centre) && v.stops?.length > 1) {
-    const stops = v.stops.map(s => [s.at, `rgb(0 0 0 / ${s.darkness})`]), radius = v.radius * Math.hypot(1, 1 / shape);
+  const v = c.vignette, steps = vignetteSteps(v);
+  if (Array.isArray(v?.centre) && steps.length > 1) {
+    const stops = steps.map(([at, darkness]) => [at, `rgb(0 0 0 / ${darkness})`]), radius = v.radius * Math.hypot(1, 1 / shape);
     add({ ...whole, background: `radial-gradient(circle ${pc(radius).replace('%', 'cqw')} at ${v.centre.map(pc).join(' ')}, ${css(stops)})`, mixBlendMode: v.blend });
     on(v.blend, 1, () => filled(x.createRadialGradient(v.centre[0] * w, v.centre[1] * h, 0, v.centre[0] * w, v.centre[1] * h, radius * w), stops));
   }
@@ -115,7 +120,7 @@ function bake(which) {
           await Promise.all([loadImage(r.image), ...r.layers.map(async l => { l.im = await loadImage(l.src); })]);
           return r;
         }
-        if (r.status !== 'pending' || n > 20) return null;
+        if (r.status !== 'queued' || n > 20) return null;
         await new Promise(ok => setTimeout(ok, 1500));
       }
     })();
@@ -125,24 +130,27 @@ function bake(which) {
   return bakes.get(key);
 }
 
-/** Den stora bilden överst. show() ritar om det som ändrats */
+/** Den stora bilden överst. show() ritar om det som ändrats, wait() tar bort allt och blinkar tills nästa bild är inläst */
 function makeStage() {
-  const node = el('div', 'stage'), front = el('div'), note = el('div', 'note');
+  const node = el('div', 'stage'), front = el('div'), note = el('div', 'note'), blank = el('div', 'blank');
   const fullscreen = button('', () => stage.fullscreen(), { cls: 'full', before: 'full', label: 'Helskärm (F)' });
-  note.hidden = true; node.append(front, fullscreen, note);
+  note.hidden = true; blank.append(el('i'), el('i')); node.append(blank, front, fullscreen, note);
   let now = null, turn = 0, behind = 0, canvas = null, drawn = null;
   const shape = () => (node.clientWidth || 1080) / (node.clientHeight || 520);
   function lay(baked, plain) {
-    drawn = { baked, plain };
+    drawn = { baked, plain }; blank.hidden = true;
     const next = el('div', 'canvas in'), old = canvas; canvas = next;
-    node.insertBefore(next, front); behind = paintInto(next, baked, plain, shape());
+    node.insertBefore(next, front);
+    // Ett recept som inte går att rita får inte stoppa vyn: då visas bilden som den är
+    try { behind = paintInto(next, baked, plain, shape()); }
+    catch (e) { console.error(e); next.replaceChildren(); behind = paintInto(next, null, plain, shape()); }
     next.offsetWidth; next.classList.remove('in');
     if (old) setTimeout(() => old.remove(), 260);
     lettering();
   }
   function lettering() {
     front.replaceChildren();
-    if (!now) return;
+    if (!now || !canvas) return;
     if (now.logo) {
       const box = logoBox(now.logo.src, now.logo.seen, now.logo.cropped), a = parseFloat(box.style.getPropertyValue('--a'));
       box.classList.add('logo'); box.style.width = `min(36%, ${.34 * a / shape() * 100}%)`;
@@ -166,10 +174,19 @@ function makeStage() {
       const mine = ++turn, b = next.backdrop, plain = b && (b.path ? full(b.path, 'w1280') : `img/${b.id}/0?w=1280&tag=${b.tag}`);
       note.hidden = true;
       // En bild som redan är inläst visas direkt, annars syns den som den är medan masken görs
-      const wait = setTimeout(() => { if (mine === turn) { lay(null, plain); if (b) { note.innerHTML = 'Maskar' + DOTS; note.hidden = false; } } }, 180);
+      let done = false;
+      const wait = b && setTimeout(async () => {
+        await loadImage(plain).catch(() => {});
+        if (mine === turn && !done) { lay(null, plain); note.innerHTML = 'Maskar' + DOTS; note.hidden = false; }
+      }, 180);
       const baked = b && await bake(b).catch(() => null);
-      clearTimeout(wait);
+      if (b && !baked) await loadImage(plain).catch(() => {});
+      done = true; clearTimeout(wait);
       if (mine === turn) { note.hidden = true; lay(baked, plain); }
+    },
+    wait() {
+      turn++; now = drawn = null; canvas = null; note.hidden = true; blank.hidden = false;
+      node.querySelectorAll('.canvas').forEach(c => c.remove()); front.replaceChildren();
     },
     fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else node.requestFullscreen?.().catch(() => toast('Helskärm går inte här')); },
   };
