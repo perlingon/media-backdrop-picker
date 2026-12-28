@@ -164,6 +164,28 @@ test('what is picked for a title goes before the mode, until it is undone', asyn
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'thumbs', 'choices.json'))).gone, undefined);
 });
 
+test('one that was found', async t => {
+  const pictures = http.createServer((req, res) => { res.writeHead(req.url === '/gone' ? 404 : 200, { 'content-type': 'image/jpeg' }); res.end('found' + req.url); });
+  await new Promise(r => pictures.listen(0, '127.0.0.1', r)); t.after(() => pictures.close());
+  const at = `http://127.0.0.1:${pictures.address().port}`;
+  thumbs.choose('has', { url: at + '/1' });
+  assert.equal(thumbs.active(), true);
+  await thumbs.run();
+  assert.equal(thumbOf('has'), 'found/1');
+  assert.equal(thumbs.owns(items.has), false);         // it isn't mirrored
+  assert.deepEqual(thumbs.options(items.has), { kept: true, ours: true, url: at + '/1', gets: 'found', other: false });
+  await thumbs.run(); assert.equal(writes.length, 1);
+  thumbs.choose('has', { url: at + '/2' }); await thumbs.run();
+  assert.equal(thumbOf('has'), 'found/2');
+  thumbs.choose('has', { url: at + '/gone' }); await thumbs.run();
+  assert.equal(thumbOf('has'), 'found/2');
+  thumbs.choose('has', 'made'); await thumbs.run();
+  assert.equal(thumbOf('has'), 'sea+JAWS v1');
+  assert.equal(copies(), 1);
+  await thumbs.undo('has');
+  assert.deepEqual([thumbOf('has'), copies()], ['theirs', 0]);
+});
+
 test('another backdrop than the chosen one, where there is one', async () => {
   items.empty.backdropTags.push('second'); items.empty.files.Backdrop1 = 'forest';
   thumbs.change({ mode: 'prefer', backdrop: 'other' }); await thumbs.run();

@@ -340,6 +340,8 @@ function createLogos({ media, matcher, dir, find, log = console, changed = () =>
   }
 
   return { run, again, bakeSources, detail, change, take, undo, check, crop, choices, stop: () => { job.stopped = true; }, job: () => job, lines,
+    /** The language the title's name should be in */
+    wanted: id => { const l = read(fileOf(id))?.originalLanguage; return settings.ownLanguages.includes(l) ? l : 'en'; },
     candidate: (id, n) => read(fileOf(id))?.candidates.find(c => keyOf(c.url) === n) || null,
     list: () => ({ settings, job, items: [...lines.values()].sort((a, b) => a.name.localeCompare(b.name, 'sv')) }) };
 }

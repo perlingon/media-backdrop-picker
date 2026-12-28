@@ -422,7 +422,8 @@ const rewritten = id => { itemsAt = 0; imagesChanged(id); };
 /** "Spara": logotypen sparas, en annan backdrop läggs först om en valts, och titeln är klar */
 async function takeTitle(it, { logo, backdrop, thumb }) {
   if (backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
-  if (thumb === 'made' || thumb === 'kept') thumbs.choose(it.id, thumb);
+  if (thumb?.url && !(await foundThumbs(await media.getItem(it.id))).some(f => f.url === thumb.url)) throw new Error('thumben finns inte bland dem som hittats');
+  if (thumb) thumbs.choose(it.id, thumb);
   const st = load(STATE)[it.id], was = { reviewed: !!load(REVF)[it.id], override: overrideFor(it, load(OVRF)), paths: Array.isArray(st) ? st : null };
   if (logo !== undefined) {
     const c = logo && logo !== 'current' ? logos.candidate(it.id, logo) : null;
@@ -498,6 +499,19 @@ async function ownLogo(id, tag) {
   const r = await media.fetchImage(id, 'Logo', 0, { tag });
   if (!r.ok) throw new Error(`Jellyfin ${r.status} (Logo)`);
   return Buffer.from(await r.arrayBuffer());
+}
+/** Färdiga thumbs, bäst först: titelns namn på rätt språk (som logotyperna), sedan flest röster. TMDB har dem bland backdrops med text */
+const FANART_THUMBS = ['moviethumb', 'tvthumb'];
+async function foundThumbs(item) {
+  const kind = item.kind === 'series' ? 'tv' : 'movie', { tmdb, tvdb } = item.providerIds;
+  const [d, fanart] = await Promise.all([tmdb ? tmdbImages(kind, tmdb, 'null,en,sv').catch(() => null) : null, (kind === 'tv' ? fanartTv(tvdb) : fanartMovie(tmdb)).catch(() => null)]);
+  const texted = (d?.backdrops || []).filter(b => b.iso_639_1 && !(b.width < 1000)).sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).slice(0, 40);
+  const bare = await Promise.race([guessTextless(texted.map(b => b.file_path)), sleep(15000).then(() => new Set())]).catch(() => new Set());
+  const order = [...new Set([logos.wanted(item.id), 'en', 'sv'])];
+  return [
+    ...texted.filter(b => !bare.has(b.file_path)).map(b => ({ url: tmdbImg(b.file_path, 'w1280'), thumb: tmdbImg(b.file_path, 'w500'), provider: 'TMDB', lang: b.iso_639_1, votes: b.vote_count || 0, w: b.width || 0 })),
+    ...FANART_THUMBS.flatMap(k => fanart?.[k] || []).filter(f => /^https:/.test(f.url)).map(f => ({ url: f.url, thumb: f.url.replace('/fanart/', '/preview/'), provider: 'Fanart', lang: f.lang, votes: parseInt(f.likes) || 0, w: 1000 })),
+  ].filter(f => order.includes(f.lang)).sort((a, b) => order.indexOf(a.lang) - order.indexOf(b.lang) || b.votes - a.votes || b.w - a.w).slice(0, 20).map(({ votes, w, ...f }) => f);
 }
 /** Thumben som den blir med en viss logotyp (kandidatens url, eller 'current' för den i Jellyfin) och backdrop (sökväg, eller null för den som är först) */
 const drafts = new Map();
@@ -1417,12 +1431,12 @@ http.createServer(async (req, res) => {
       if (t[2] === 'undo') await undoTitle(it);
       if (t[2] === 'take') {
         if (body.backdrop && body.backdrop !== 'auto' && !okPath(body.backdrop)) return send(res, 400, { error: 'ogiltig bild' });
-        if (body.thumb !== undefined && !['made', 'kept'].includes(body.thumb)) return send(res, 400, { error: 'thumb ska vara made eller kept' });
+        if (body.thumb !== undefined && !['made', 'kept'].includes(body.thumb) && typeof body.thumb?.url !== 'string') return send(res, 400, { error: 'thumb ska vara made, kept eller { url }' });
         await takeTitle(it, body);
       }
       return send(res, 200, { ok: true });
     }
-    const th = req.method === 'GET' && p.match(/^\/api\/title\/([0-9a-f]+)\/thumb(?:\/(kept|made))?$/);
+    const th = req.method === 'GET' && p.match(/^\/api\/title\/([0-9a-f]+)\/thumb(?:\/(kept|made|found))?$/);
     if (th) {
       if (th[2] === 'made') {
         const c = u.searchParams.get('logo') === 'current' ? { url: 'current' } : logos.candidate(th[1], u.searchParams.get('logo') || ''), want = u.searchParams.get('backdrop');
@@ -1436,6 +1450,7 @@ http.createServer(async (req, res) => {
       if (!item) return send(res, 404, { error: 'okänt objekt' });
       await thumbs.settle(item);
       if (!th[2]) return send(res, 200, thumbs.options(item));
+      if (th[2] === 'found') return send(res, 200, { found: await foundThumbs(item) });
       const now = await thumbs.kept(item);
       if (!now) return send(res, 404, { error: 'ingen thumb' });
       res.writeHead(200, { 'Content-Type': now.type, 'Cache-Control': 'no-store' });

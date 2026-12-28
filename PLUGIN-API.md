@@ -187,10 +187,11 @@ logotypen, speglingen eller reglerna ändras.
   stället för andra. Byts läget kommer de gamla tillbaka där det behövs. För hela biblioteket sker det vid nästa skanning, eller efter
   uppgiften "Generate masks and backgrounds".
 - Thumben som byts ut sparas i `DATA_DIR/thumbs/backup/`. Ångra på titeln lägger tillbaka den.
-- `POST /api/title/:id/take` tar även `"thumb": "made" | "kept"`: den genererade, eller den som fanns (också ingen alls). Valet går
+- `POST /api/title/:id/take` tar även `"thumb": "made" | "kept" | { "url" }`: den genererade, den som fanns (också ingen alls), eller en av dem som hittats (`/thumb/found` nedan). Valet går
   före läget och sparas i `DATA_DIR/thumbs/choices.json` tills titeln ångras.
 - `GET /api/logos/:id/tone/<nyckel eller current>/{dark,light}` – den enfärgade logotypen som den blir om kandidaten väljs. 404 om ingen går att göra.
-- `GET /api/title/:id/thumb` svarar `{ kept, ours, gets, other }`: finns det en som inte är vår, är det vår som används nu, och vilken titeln får om ingen väljer.
+- `GET /api/title/:id/thumb` svarar `{ kept, ours, gets, other }`: finns det en som inte är vår, är det vår som används nu, och vilken titeln får om ingen väljer. Är en som hittats sparad finns även dess `url`.
+- `GET /api/title/:id/thumb/found` svarar `{ found: [{ url, thumb, provider, lang }] }`: färdiga thumbs från TMDB (backdrops med text) och Fanart, bäst först: rätt språk, sedan flest röster.
   `…/thumb/kept` är den bilden och `…/thumb/made?logo=<nyckel eller current>&backdrop=<sökväg>` den genererade så som den blir med de valen.
 
 ## Adaptern
