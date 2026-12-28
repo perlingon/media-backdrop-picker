@@ -6,6 +6,7 @@ const DOTS = '<span class="dots"><span>.</span><span>.</span><span>.</span></spa
 const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', right: '<path d="m9 6 6 6-6 6"/>', left: '<path d="m15 6-6 6 6 6"/>',
   undo: '<path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4"/>', up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', scan: '<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
   pin: '<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
 function icon(name, size = 18) {

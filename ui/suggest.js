@@ -54,7 +54,7 @@ function suggestPage(view) {
   };
   const backdropSwap = swapper('across', 'Backdrop', ['left', 'right'], ['Föregående backdrop', 'Nästa backdrop'], step => turnPicture(step));
   const logoSwap = swapper('down', 'Logo', ['up', 'down'], ['Föregående logotyp', 'Nästa logotyp'], step => turn(step));
-  const today = button('Visa nuvarande', () => look(!asNow), { cls: 'plain now' }), take = button('Använd förslaget', takeIt, { cls: 'big primary', before: 'check' });
+  const today = button('Visa nuvarande', () => look(!asNow), { cls: 'big', before: 'eye' }), take = button('Använd förslaget', takeIt, { cls: 'big primary', before: 'check' });
   const top = el('div', 'top'), deck = el('div', 'deck'), acts = el('div', 'acts'), keys = el('div', 'keys'), all = el('div'), finished = el('div', 'finished');
   // Thumben: den som finns och den som görs av valen ovanför, och de enfärgade logotyperna som den och andra små bilder får
   const frame = el('div', 'frame'), picks = thumbPicks(what => { thumb = what; look(false); });
