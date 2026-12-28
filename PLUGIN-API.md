@@ -14,8 +14,8 @@ Saknas `PICKER_KEY` svarar alla `/plugin/*` med 503. Befintliga `/api/*` och UI:
 | `GET /plugin/new/:itemId` | Resultatet av senaste jobbet för titeln |
 | `GET /plugin/masks` | Alla färdiga masker (se Masker) |
 | `GET /plugin/recipe` | Receptet för skärmbakgrunden (`background.json` från media-image-matcher) |
-| `GET /plugin/mask/:itemId?tag=&fade=&shift=&placement=` | Beslutet och skärmbakgrunden för en backdrop |
-| `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=&fade=&shift=&placement=` | En av bilderna |
+| `GET /plugin/mask/:itemId?tag=&fade=&shift=&placement=&layout=` | Beslutet och skärmbakgrunden för en backdrop |
+| `GET /plugin/mask/:itemId/{image,mask,<lager>}?tag=&width=&fade=&shift=&placement=&layout=` | En av bilderna |
 | `GET /plugin/logo/:itemId` | Vilka logotyper en film eller serie har (se Tre logotyper) |
 | `GET /plugin/logo/:itemId/{main,dark,light}?v=` | En av dem |
 
@@ -89,13 +89,18 @@ mediaservern ändras aldrig.
 - Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte
   16:9, för liten eller fel sorts titel), `failed` (försöks igen efter 10 minuter), `off`.
 
-`fade`, `shift` och `placement` väljer en annan variant av samma bild. Skicka samma värden till bilderna som till beslutet:
+`fade`, `shift`, `placement` och `layout` väljer en annan variant av samma bild. Skicka samma värden till bilderna som till beslutet:
 
 | Parameter | Värden | Vad |
 |---|---|---|
 | `fade` | `left,bottom` (standard), `left,right,bottom`, `none`; med `placement=center` bara `left,right`, som då är standard | Sidorna som tonas ut. Ordningen spelar ingen roll |
 | `shift` | `auto` (standard), `none` | Om bilden får flyttas |
 | `placement` | `right` (standard), `center` | Var i layouten bilden ligger |
+| `layout` | ett namn i receptets `client.layouts`, som `home` eller `screensaver` | Layouten som bakgrunden är till |
+
+Skicka gärna `layout` alltid. De flesta layouter delar bakgrund, och då är svaret detsamma som utan `layout`. Har layouten en egen i
+receptets `backgrounds` får klienten den, med egen `version`. Lagren kan då heta något annat, så hämta dem som står i `background.layers`.
+Ett namn som inte finns i receptet ger den gemensamma bakgrunden. `center` utan `layout` betyder `screensaver`.
 
 Värden som inte finns eller inte är gjorda än ger 400 med `{ "status": "bad-request", "error": … }`. `fade` i svaret är sidorna som tonats, och saknas
 i äldre svar, som alltid är `left,bottom`. Speglingen är densamma i alla varianter utom `center`, som aldrig speglas. En variant räknas för hela biblioteket först när en

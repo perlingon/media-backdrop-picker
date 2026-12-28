@@ -271,8 +271,10 @@ const logos = require('./logos').createLogos({ media, matcher: process.env.MATCH
 const bakes = require('./bakes').createBakes({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR, sources: logos.bakeSources });
 
 // ---------- Färdiga bilder och masker till klienterna (masks.js) ----------
+const { createMasks, layoutsIn, variantOf } = require('./masks');
+let recipeCache = null;            // recipe() fills it
 const masks = process.env.MASKS === '0' ? null
-  : require('./masks').createMasks({ media, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR,
+  : createMasks({ media, layouts: () => recipeCache?.layouts || null, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR,
     thumbs: { owns: item => thumbs.owns(item), settle: item => thumbs.settle(item) } });
 
 // ---------- Thumbs av backdrop och logotyp (thumbs.js) ----------
@@ -466,7 +468,13 @@ function previewOf(p) {
   return previews.get(p);
 }
 const okPath = p => typeof p === 'string' && (/^\/[\w.-]+$/.test(p) || /^https?:\/\/[^\s"'<>]+$/.test(p));
-const variantIn = u => require('./masks').variantOf({ fade: u.searchParams.get('fade'), shift: u.searchParams.get('shift'), placement: u.searchParams.get('placement') });
+async function variantIn(u) {
+  const [fade, shift, placement, layout] = ['fade', 'shift', 'placement', 'layout'].map(k => u.searchParams.get(k));
+  if (!layout) return variantOf({ fade, shift, placement });
+  // Without a recipe to look in, a layout that has been asked for before still has its background
+  const seen = masks.layouts();
+  return variantOf({ fade, shift, placement, layout }, (await recipe())?.layouts || { all: seen, own: seen });
+}
 function sendMask(req, res, u, id, tag, what, variant) {
   const found = masks.file(id, tag, what, parseInt(u.searchParams.get('width') || '0'), variant);
   if (!found) return false;
@@ -1273,7 +1281,7 @@ async function handlePlugin(req, res, u, p) {
     const tag = u.searchParams.get('tag') || '';
     if (!masks) return send(res, 404, { status: 'off' });
     if (!/^[\w-]+$/.test(tag)) return send(res, 400, { error: 'tag saknas' });
-    const variant = variantIn(u);
+    const variant = await variantIn(u);
     if (variant.error) return send(res, 400, { status: 'bad-request', error: variant.error });
     if (m[2] && sendMask(req, res, u, m[1], tag, m[2], variant.name)) return;
     const r = await masks.get(m[1], tag, variant.name);
@@ -1297,14 +1305,14 @@ async function handlePlugin(req, res, u, p) {
 
 // The background recipe from media-image-matcher (GET /recipe), for clients that bake the background
 // themselves when there is no finished one. Kept for 5 minutes; the last one is used while the matcher is away
-let recipeCache = null;
 async function recipe() {
   if (recipeCache && Date.now() - recipeCache.at < 5 * 60 * 1000) return recipeCache;
   try {
     const r = await fetch(MATCHER + '/recipe', { signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const body = await r.text();
-    recipeCache = { at: Date.now(), body, version: JSON.parse(body).recipe ?? 0,
+    const parsed = JSON.parse(body);
+    recipeCache = { at: Date.now(), body, version: parsed.recipe ?? 0, layouts: layoutsIn(parsed),
       hash: require('crypto').createHash('sha256').update(body).digest('hex').slice(0, 12) };      // what only clients draw, such as layouts, changes without a new number
   } catch (e) {
     console.log(`[masker] receptet kunde inte hämtas: ${e.message}`);

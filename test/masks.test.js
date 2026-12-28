@@ -5,10 +5,10 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { after, before, beforeEach, test } = require('node:test');
-const { createMasks, variantOf } = require('../masks');
+const { createMasks, layoutsIn, variantOf } = require('../masks');
 
 const b64 = s => Buffer.from(s).toString('base64');
-let matcher, url, asked, old, versions, answers, items, fetched, dir, masks;
+let matcher, url, asked, old, noLayouts, versions, answers, items, fetched, dir, masks;
 const quiet = { log() {}, error() {} };
 
 before(async () => {
@@ -17,11 +17,11 @@ before(async () => {
       const reply = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
       if (req.method === 'GET') return reply(200, { ok: true, mask: versions });
       const body = JSON.parse(d), picture = Buffer.from(body.image, 'base64').toString();
-      asked.push({ picture, allowMirror: body.allowMirror, ...(body.fade && { fade: body.fade, shift: body.shift }) });
+      asked.push({ picture, allowMirror: body.allowMirror, ...(body.fade && { fade: body.fade, shift: body.shift }), ...(body.layout && { layout: body.layout }) });
       if (answers[body.fade] === 'fail') return reply(500, { error: 'nope' });
       if (answers[picture] === 'fail') return reply(500, { error: 'nope' });
       if (answers[picture] === 'tall') return reply(200, { ...versions, unsupported: 'not 16:9' });
-      const how = old ? {} : { asked: { fade: (body.fade || 'left,bottom').split(',').filter(s => s !== 'none'), shift: body.shift || 'auto', placement: body.placement || 'right' } };
+      const how = old ? {} : { asked: { fade: (body.fade || 'left,bottom').split(',').filter(s => s !== 'none'), shift: body.shift || 'auto', placement: body.placement || 'right', ...(!noLayouts && { layout: body.layout || null }) } };
       const middle = body.placement === 'center' ? { mirror: false, shift: 0, fill: 'none', offset: -.1, solid: { left: '#102030' } } : {};
       reply(200, { ...versions, ...how, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false, ...middle },
         mask: b64('mask of ' + picture), images: { 1280: b64('small ' + picture + (body.fade ? ' ' + body.fade : '')), 1920: b64('large ' + picture) },
@@ -38,11 +38,11 @@ const media = {
   listItems: async f => Object.values(items).filter(i => f.seriesId ? i.seriesId === f.seriesId : f.kinds.includes(i.kind)),
   fetchImage: async (id, type, i) => { fetched++; return new Response(items[id].files[i]); },
 };
-const make = () => createMasks({ media, matcher: url, dir, log: quiet });
+const make = more => createMasks({ media, matcher: url, dir, log: quiet, ...more });
 const idle = async m => { do await new Promise(r => setTimeout(r, 15)); while (m.status().running); };
 
 beforeEach(() => {
-  asked = []; old = false; answers = {}; fetched = 0; versions = { rules: 1, render: 1, recipe: 1 };
+  asked = []; old = noLayouts = false; answers = {}; fetched = 0; versions = { rules: 1, render: 1, recipe: 1 };
   items = {
     a1: { id: 'a1', kind: 'movie', imageTags: {}, backdropTags: ['t1', 't2'], files: ['left cat', 'dog'] },
     b1: { id: 'b1', kind: 'series', imageTags: {}, backdropTags: ['t3'], files: ['sea'] },
@@ -237,6 +237,42 @@ test('a title that may not be mirrored keeps that in its variants', async () => 
   assert.equal(r.mirror, false);
   assert.match(r.version, /n-whole-still$/);
   assert.deepEqual(asked.filter(a => a.fade).map(a => [a.allowMirror, a.fade, a.shift])[0], [false, 'none', 'none']);
+});
+
+test('a layout counts when its background is another than the shared one', () => {
+  const layouts = layoutsIn({ client: { layouts: { comment: 'x', home: {}, library: {}, screensaver: {} } }, backgrounds: { comment: 'x', library: {}, screensaver: {} } });
+  assert.deepEqual(layouts, { all: ['home', 'library', 'screensaver'], own: ['library', 'screensaver'] });
+  const name = (layout, rest) => variantOf({ layout, ...rest }, layouts).name, center = { placement: 'center' };
+  assert.deepEqual(['home', 'library', 'screensaver', 'gone'].map(l => name(l)), ['', 'atlibrary', 'atscreensaver', '']);
+  assert.equal(name('library', { fade: 'left,right,bottom', shift: 'none' }), 'lrb-still-atlibrary');
+  assert.deepEqual(['home', 'library', 'screensaver', 'gone'].map(l => name(l, center)), ['mid-athome', 'mid-atlibrary', 'mid', 'mid']);
+  assert.equal(variantOf({ layout: 'library' }).name, '');                      // a recipe without own backgrounds
+  assert.deepEqual(layoutsIn({}), { all: [], own: [] });
+  for (const wrong of ['Home', '../x', 'a-b']) assert.match(variantOf({ layout: wrong }, layouts).error, /layout must be/);
+});
+
+test('the background of a layout is made and kept by itself', async () => {
+  let known = null;
+  masks = make({ layouts: () => known });
+  await masks.get('a1', 't1'); await idle(masks);
+  assert.deepEqual(await masks.get('a1', 't1', 'atlibrary'), { status: 'queued' });
+  await idle(masks);
+  assert.deepEqual(asked.filter(a => a.layout), [{ picture: 'left cat', allowMirror: true, fade: 'left,bottom', shift: 'auto', layout: 'library' }, { picture: 'dog', allowMirror: true, fade: 'left,bottom', shift: 'auto', layout: 'library' }]);
+  const own = await masks.get('a1', 't1', 'atlibrary'), usual = await masks.get('a1', 't1');
+  assert.equal(own.version, usual.version + '-atlibrary');
+  assert.deepEqual(masks.layouts(), ['library']);
+  known = { all: ['home'], own: [] };                   // taken out of the recipe: nothing more is made for it
+  await masks.sweep(); await idle(masks);
+  assert.equal(asked.filter(a => a.layout).length, 2);
+  assert.deepEqual(masks.layouts(), []);
+});
+
+test('a matcher that does not know layouts does not get to answer for one', async () => {
+  noLayouts = true;
+  await masks.get('a1', 't1', 'atlibrary'); await idle(masks);
+  assert.equal((await masks.get('a1', 't1', 'atlibrary')).status, 'failed');
+  await masks.get('a1', 't1', 'lrb'); await idle(masks);
+  assert.ok((await masks.get('a1', 't1', 'lrb')).version);
 });
 
 test('a variant that fails leaves the usual one alone', async () => {

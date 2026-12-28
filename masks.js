@@ -28,9 +28,20 @@ const FADES = {
   center: { 'left,right': 'mid' },
 };
 const SIDES = ['left', 'right', 'top', 'bottom'];
+// The layout whose background media-image-matcher makes for a placement when none is named
+const USUAL_LAYOUT = { center: 'screensaver' };
 
-/** { name } for the variant that fade, shift and placement (as in the address, or null) ask for; { error } when it can't be made. '' = the usual one */
-function variantOf({ fade = null, shift = null, placement = null } = {}) {
+/** What the recipe says about its layouts, for variantOf: { all, own }, own = those with a background of their own */
+const layoutsIn = recipe => {
+  const all = Object.keys(recipe.client?.layouts || {}).filter(k => k !== 'comment');
+  return { all, own: all.filter(k => recipe.backgrounds?.[k]) };
+};
+
+/**
+ * { name } for the variant that fade, shift, placement and layout (as in the address, or null) ask for; { error } when it
+ * can't be made. '' = the usual one. A layout only counts when its background differs from the one made without it.
+ */
+function variantOf({ fade = null, shift = null, placement = null, layout = null } = {}, layouts = { all: [], own: [] }) {
   const fades = FADES[placement || 'right'];
   if (!fades) return { error: placement === 'left' ? 'placement left is not made yet: only right or center' : 'placement must be right, center or left' };
   if (shift && !['auto', 'none'].includes(shift)) return { error: 'shift must be auto or none' };
@@ -38,19 +49,26 @@ function variantOf({ fade = null, shift = null, placement = null } = {}) {
   if (fade !== 'none' && !sides.every(s => SIDES.includes(s))) return { error: `fade must be none, all, or some of: ${SIDES.join(', ')}` };
   const sorted = fade === 'none' ? 'none' : SIDES.filter(s => sides.includes(s)).join(',');
   if (!(sorted in fades)) return { error: `fade ${sorted} is not made yet with placement ${placement || 'right'}: only ${Object.keys(fades).join(' or ')}` };
-  return { name: [fades[sorted], shift === 'none' && 'still'].filter(Boolean).join('-') };
+  if (layout && !/^[a-z]{1,20}$/.test(layout)) return { error: 'layout must be the name of a layout in the recipe' };
+  const usual = USUAL_LAYOUT[placement];
+  const differs = layout && layout !== usual && layouts.all.includes(layout) && (usual || layouts.own.includes(layout));
+  return { name: [fades[sorted], shift === 'none' && 'still', differs && 'at' + layout].filter(Boolean).join('-') };
 }
 /** What to ask media-image-matcher for. An older version ignores it, and leaves "asked" out of its answer */
 const askFor = variant => {
   const words = variant.split('-');
   const { placement, fade } = CHOICES.find(c => c.name && words.includes(c.name)) || CHOICES[0];
-  return { fade, shift: words.includes('still') ? 'none' : 'auto', placement };
+  const layout = layoutOf(variant);
+  return { fade, shift: words.includes('still') ? 'none' : 'auto', placement, ...(layout && { layout }) };
 };
+const layoutOf = variant => /(?:^|-)at([a-z]+)$/.exec(variant)?.[1] || null;
 const CHOICES = Object.entries(FADES).flatMap(([placement, fades]) => Object.entries(fades).map(([fade, name]) => ({ placement, fade, name })));
 const NAMES = new Set(CHOICES.flatMap(({ name }) => [name, [name, 'still'].filter(Boolean).join('-')]));
+const isVariant = name => NAMES.has(name.replace(/(^|-)at[a-z]+$/, ''));
 
-/** thumbs (thumbs.js): owns(item) = the title's thumb is one we make, settle(item) = make sure that owns() knows it */
-function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
+/** thumbs (thumbs.js): owns(item) = the title's thumb is one we make, settle(item) = make sure that owns() knows it.
+ *  layouts() = layoutsIn the latest recipe, or null when it isn't known */
+function createMasks({ media, matcher, dir, log = console, thumbs = null, layouts = () => null }) {
   const ROOT = path.join(dir, 'masks'), INDEX = path.join(ROOT, 'index.json');
   fs.mkdirSync(ROOT, { recursive: true });
   let index;
@@ -79,8 +97,9 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   }
   const at = (id, tag, variant = '') => `${id}/${tag}${variant && '~' + variant}`;
   const entryOf = (id, tag, variant) => index.tags[at(id, tag, variant)] || null;
-  /** The variants every picture is to have */
-  const kept = () => ['', ...Object.keys(index.variants || {}).filter(v => NAMES.has(v) && Date.now() - index.variants[v] < VARIANT_KEPT)];
+  /** The variants every picture is to have. A layout that has left the recipe can't be asked for any more */
+  const inRecipe = v => !layoutOf(v) || !layouts() || layouts().all.includes(layoutOf(v));
+  const kept = () => ['', ...Object.keys(index.variants || {}).filter(v => isVariant(v) && inRecipe(v) && Date.now() - index.variants[v] < VARIANT_KEPT)];
   function askedFor(variant) {
     if (!variant || Date.now() - (index.variants?.[variant] || 0) < 864e5) return;      // once a day is enough
     index.variants = { ...index.variants, [variant]: Date.now() };
@@ -143,7 +162,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
         body: JSON.stringify({ image: data.toString('base64'), allowMirror: !locked, widths: WIDTHS, ...(variant && askFor(variant)) }), signal: AbortSignal.timeout(180e3) });
       const answer = await m.json().catch(() => ({}));
       if (!m.ok) throw new Error(`media-image-matcher ${m.status}: ${answer.error || ''}`);
-      if (variant && !answer.asked) throw new Error('media-image-matcher is too old for ' + JSON.stringify(askFor(variant)));
+      if (variant && (!answer.asked || (layoutOf(variant) && !('layout' in answer.asked)))) throw new Error('media-image-matcher is too old for ' + JSON.stringify(askFor(variant)));
       if (answer.unsupported) {
         index.tags[at(item.id, tag, variant)] = { unsupported: answer.unsupported, stamp: now, locked };
         return saveIndex();
@@ -318,9 +337,11 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null }) {
   return {
     list, get, mirrored, file, sweep, stop,
     changed: id => add(id, true),
+    /** The layouts whose own background clients ask for */
+    layouts: () => [...new Set(kept().map(layoutOf).filter(Boolean))],
     status: () => ({ ...status, waiting: queue.length, pictures: Object.entries(index.tags).filter(([k, e]) => e.key && !k.includes('~')).length, variants: kept().filter(Boolean), versions,
       pass: pass && { at: pass.at, running: pass.running, total: pass.total, done: pass.total - pass.left.size, failed: pass.failed, stopped: pass.stopped, error: pass.error } }),
   };
 }
 
-module.exports = { createMasks, variantOf };
+module.exports = { createMasks, layoutsIn, variantOf };
