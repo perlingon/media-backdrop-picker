@@ -23,7 +23,8 @@ before(async () => {
       if (answers[picture] === 'tall') return reply(200, { ...versions, unsupported: 'not 16:9' });
       const how = old ? {} : { asked: { fade: (body.fade || 'left,bottom').split(',').filter(s => s !== 'none'), shift: body.shift || 'auto', placement: body.placement || 'right', ...(!noLayouts && { layout: body.layout || null }) } };
       const middle = body.placement === 'center' ? { mirror: false, shift: 0, fill: 'none', offset: -.1, solid: { left: '#102030' } } : {};
-      reply(200, { ...versions, ...how, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false, ...middle },
+      const { baked, content, ...now } = versions, layout = body.layout || (body.placement === 'center' ? 'screensaver' : '');
+      reply(200, { ...now, ...(baked && { baked: baked[layout] ?? baked[''] }), ...how, decision: { mirror: body.allowMirror && picture.startsWith('left'), shift: .1, fill: 'reflection', fade_right: false, solid_left: false, solid_right: false, ...middle },
         mask: b64('mask of ' + picture), images: { 1280: b64('small ' + picture + (body.fade ? ' ' + body.fade : '')), 1920: b64('large ' + picture) },
         background: { layers: [{ name: 'tiles', blend: [['overlay', 1]], image: b64('tiles') }], screen: { left: .24, top: 0, width: .69, height: .74 }, picture: { left: .54, top: 0, width: .41, height: .44 }, edges: {}, client: {} } });
     });
@@ -299,4 +300,61 @@ test('a variant nobody asks for any more is cleared out', async () => {
   assert.equal((await later.sweep()).queued, 0);
   assert.equal(fs.readdirSync(path.join(dir, 'masks')).filter(f => f !== 'index.json').length, 4);
   assert.equal(later.list().ready.length, 4);
+});
+
+const saved = (shared, screensaver, content) => { versions = { rules: 1, render: 1, recipe: 1, baked: { '': shared, screensaver }, content }; };
+
+test('a pushed recipe reaches the pictures it changes, and only those', async () => {
+  await masks.sweep(); await masks.get('a1', 't1', 'mid'); await masks.sweep(); await idle(masks);
+  assert.equal(asked.length, 8);
+  const changes = [];
+  saved('1', 'new', 'c1');                              // the shared one is what recipe 1 was
+  masks = make({ client: () => ({ grain: 1 }), recipeChanged: async () => { changes.push('c'); } });
+  await masks.follow();
+  assert.equal(masks.status().follows.ready, null);
+  await idle(masks); await masks.follow();
+  assert.equal(asked.length, 12);
+  assert.ok(asked.slice(8).every(a => a.fade === 'left,right'));
+  assert.ok(masks.status().follows.ready);
+  assert.equal(masks.status().follows.content, 'c1');
+  assert.match((await masks.get('a1', 't1', 'mid')).version, /^1\.1\.new-/);
+  assert.match((await masks.get('a1', 't1')).version, /^1\.1\.1-/);
+  assert.deepEqual((await masks.get('a1', 't1')).background.client, { grain: 1 });
+  saved('1', 'new', 'c2');                              // only what the clients draw
+  await masks.follow(); await idle(masks);
+  assert.equal(asked.length, 12);
+  assert.equal(masks.status().follows.content, 'c2');
+  assert.ok(masks.status().follows.ready);
+  assert.equal(changes.length, 2);
+});
+
+test('after a restart in the middle the rest is made before it is called ready', async () => {
+  saved('1', '1', 'c1'); await masks.follow(); await idle(masks); await masks.follow();
+  saved('2', '1', 'c2');
+  answers.dog = 'fail';
+  await masks.follow(); await idle(masks);
+  answers = {}; masks = make();
+  await masks.follow();
+  assert.equal(masks.status().follows.ready, null);
+  await idle(masks); await masks.follow();
+  assert.ok(masks.status().follows.ready);
+  assert.match((await masks.get('a1', 't2')).version, /^1\.1\.2-/);
+});
+
+test('a new recipe leaves the mirroring known, and what somebody looks at goes first', async () => {
+  saved('1', '1', 'c1'); await masks.sweep(); await idle(masks);
+  saved('2', '1', 'c2'); masks = make();
+  const n = asked.length;
+  assert.equal(await masks.mirrored(items.a1, 't1'), true);
+  assert.equal(asked.length, n);
+  assert.match((await masks.get('b1', 't3')).version, /^1\.1\.1-/);      // the old one until then
+  await idle(masks);
+  assert.equal(asked.length, n + 1);
+  assert.match((await masks.get('b1', 't3')).version, /^1\.1\.2-/);
+});
+
+test('an older media-image-matcher is not followed', async () => {
+  await masks.follow();
+  assert.equal(asked.length, 0);
+  assert.equal(masks.status().follows.content, null);
 });

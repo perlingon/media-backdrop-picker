@@ -274,7 +274,8 @@ const bakes = require('./bakes').createBakes({ media, matcher: process.env.MATCH
 const { createMasks, layoutsIn, variantOf } = require('./masks');
 let recipeCache = null;            // recipe() fills it
 const masks = process.env.MASKS === '0' ? null
-  : createMasks({ media, layouts: () => recipeCache?.layouts || null, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR,
+  : createMasks({ media, layouts: () => recipeCache?.layouts || null, client: () => recipeCache?.client || null,
+    recipeChanged: async () => { if (recipeCache) recipeCache.at = 0; await recipe(); }, matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR,
     thumbs: { owns: item => thumbs.owns(item), settle: item => thumbs.settle(item) } });
 
 // ---------- Thumbs av backdrop och logotyp (thumbs.js) ----------
@@ -1386,7 +1387,7 @@ async function recipe() {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const body = await r.text();
     const parsed = JSON.parse(body);
-    recipeCache = { at: Date.now(), body, version: parsed.recipe ?? 0, layouts: layoutsIn(parsed),
+    recipeCache = { at: Date.now(), body, version: parsed.recipe ?? 0, layouts: layoutsIn(parsed), client: (({ comment, ...rest }) => rest)(parsed.client || {}),
       hash: require('crypto').createHash('sha256').update(body).digest('hex').slice(0, 12) };      // what only clients draw, such as layouts, changes without a new number
   } catch (e) {
     console.log(`[masker] receptet kunde inte hämtas: ${e.message}`);
@@ -1663,6 +1664,8 @@ http.createServer(async (req, res) => {
     send(res, 500, { error: e.message });
   }
 }).listen(PORT, () => {
+  // Det som skickas med Push i backdrop-config ska nå klienterna direkt. Tyst när matchern inte svarar: den frågas igen
+  if (masks) (async function follow() { await masks.follow().catch(() => {}); setTimeout(follow, 10e3).unref(); })();
   console.log(`Backdrop-väljaren lyssnar på port ${PORT}`);
   if (WARM) setTimeout(runWarm, 5000);
 });

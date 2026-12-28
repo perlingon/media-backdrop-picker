@@ -5,7 +5,8 @@
 //                           key = start of the file's SHA-256, plus "-n" when it may not be mirrored,
 //                           plus "-<variant>" for any but the usual one
 // DATA_DIR/masks/index.json { tags: { "<itemId>/<tag>[~<variant>]": { key } | { unsupported } | { error } },
-//                             variants: { <variant>: when a client last asked for it } }
+//                             variants: { <variant>: when a client last asked for it },
+//                             follows: { content, baked, ready } } what of the recipe has reached every picture, and when
 //
 // A variant is another way to finish the same picture (variantOf). The usual one is always made. The others are made
 // for the whole library once a client has asked for one, and cleared out when none has for VARIANT_KEPT.
@@ -67,25 +68,28 @@ const NAMES = new Set(CHOICES.flatMap(({ name }) => [name, [name, 'still'].filte
 const isVariant = name => NAMES.has(name.replace(/(^|-)at[a-z]+$/, ''));
 
 /** thumbs (thumbs.js): owns(item) = the title's thumb is one we make, settle(item) = make sure that owns() knows it.
- *  layouts() = layoutsIn the latest recipe, or null when it isn't known */
-function createMasks({ media, matcher, dir, log = console, thumbs = null, layouts = () => null }) {
+ *  layouts() = layoutsIn the latest recipe, or null when it isn't known
+ *  client() = what clients draw themselves, from the latest recipe; recipeChanged() = the one that media-image-matcher uses is another */
+function createMasks({ media, matcher, dir, log = console, thumbs = null, layouts = () => null, client = () => null, recipeChanged = async () => {} }) {
   const ROOT = path.join(dir, 'masks'), INDEX = path.join(ROOT, 'index.json');
   fs.mkdirSync(ROOT, { recursive: true });
   let index;
   try { index = JSON.parse(fs.readFileSync(INDEX, 'utf8')); } catch { index = { tags: {} }; }
   const saveIndex = () => { fs.writeFileSync(INDEX + '.tmp', JSON.stringify(index)); fs.renameSync(INDEX + '.tmp', INDEX); };
 
-  // ---------- versions: raised in media-image-matcher when the rules change ----------
+  // ---------- versions: raised in media-image-matcher when the rules change, and new when one is pushed in backdrop-config ----------
   let versions = null, versionsAt = 0;
   async function currentVersions() {
     if (versions && Date.now() - versionsAt < 60e3) return versions;
     const r = await fetch(matcher + '/', { signal: AbortSignal.timeout(5000) }).catch(e => { throw new Error(`media-image-matcher does not answer (${e.message})`); });
     const v = (await r.json()).mask;
     if (!v) throw new Error('media-image-matcher saknar /mask');
-    versions = { rules: v.rules, render: v.render, recipe: v.recipe }; versionsAt = Date.now();
+    versions = { rules: v.rules, render: v.render, recipe: v.recipe, ...(v.baked && { baked: v.baked, content: v.content }) }; versionsAt = Date.now();
     return versions;
   }
-  const stamp = v => `${v.rules}.${v.render}.${v.recipe}`;
+  /** What a picture was made with. Only the background that the variant shows counts, so that a change of one layout's leaves the others */
+  const stampOf = (v, variant = '') => `${v.rules}.${v.render}.${v.baked?.[layoutOf(variant) || USUAL_LAYOUT[askFor(variant).placement]] ?? v.baked?.[''] ?? v.recipe}`;
+  const answered = a => `${a.rules}.${a.render}.${a.baked ?? a.recipe}`;
 
   // ---------- kept answers ----------
   const metas = new Map();
@@ -113,8 +117,9 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
     const e = entryOf(item.id, tag, variant);
     if (!e || e.locked !== lockedOf(item)) return false;
     if (e.error) return false;
-    if (e.unsupported) return e.stamp === now;
-    return metaOf(e.key)?.stamp === now;
+    // Whether a picture can be used at all has nothing to do with the recipe
+    if (e.unsupported) return String(e.stamp).startsWith(`${now.rules}.${now.render}.`);
+    return metaOf(e.key)?.stamp === stampOf(now, variant);
   }
 
   function store(key, answer, now, variant) {
@@ -143,7 +148,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
 
   // ---------- working through the pictures, one at a time ----------
   async function makeOne(item, i, tag, variants) {
-    const now = stamp(await currentVersions()), locked = lockedOf(item);
+    const now = await currentVersions(), locked = lockedOf(item);
     const r = await media.fetchImage(item.id, 'Backdrop', i, { tag });
     if (!r.ok) throw new Error(`Jellyfin ${r.status}`);
     const data = Buffer.from(await r.arrayBuffer());
@@ -152,7 +157,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
     if (after?.backdropTags[i] !== tag) return;
     const hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32) + (locked ? '-n' : '');
     for (const v of variants) {
-      try { await makeVariant(item, tag, data, hash + (v && '-' + v), v, now, locked); }
+      try { await makeVariant(item, tag, data, hash + (v && '-' + v), v, stampOf(now, v), locked); }
       catch (err) { failedAt(item, i, tag, v, err); }
     }
   }
@@ -167,7 +172,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
         index.tags[at(item.id, tag, variant)] = { unsupported: answer.unsupported, stamp: now, locked };
         return saveIndex();
       }
-      store(key, answer, stamp(answer), variant);
+      store(key, answer, answered(answer), variant);
       status.made++;
     }
     index.tags[at(item.id, tag, variant)] = { key, locked };
@@ -188,7 +193,7 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
     if (gone) saveIndex();
     if (!item || !KINDS.includes(item.kind)) return;
     await thumbs?.settle(item);
-    const now = stamp(await currentVersions());
+    const now = await currentVersions();
     for (const [i, tag] of item.backdropTags.entries()) {
       const todo = kept().filter(v => {
         const e = entryOf(id, tag, v);
@@ -245,8 +250,25 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
     for (const id of pass.left) { const i = queue.indexOf(id); if (i >= 0 && !asked.has(id)) queue.splice(i, 1); }
     pass.total -= pass.left.size; pass.left.clear(); pass.running = false; pass.stopped = true;
   }
+  /** Called every few seconds: what is pushed in backdrop-config is worked out for the whole library at once, and not only at night */
+  async function follow() {
+    if (sweeping) return;
+    versionsAt = 0;
+    const v = await currentVersions();
+    if (!v.baked) return;                       // an older media-image-matcher, where the recipe is part of the image
+    const was = index.follows || {}, baked = JSON.stringify(v.baked);
+    if (was.content !== v.content) await recipeChanged();
+    if (was.baked !== baked || (!was.ready && !pass)) {             // also after a restart in the middle of it
+      const { error, queued } = await sweep();
+      if (error) return;                        // the next time, then
+      index.follows = { content: v.content, baked, ready: queued ? null : Date.now() };
+    } else if (was.content !== v.content) index.follows = { ...was, content: v.content, ready: was.ready && Date.now() };
+    else if (was.ready || pass?.running || pass?.stopped) return;
+    else index.follows = { ...was, ready: Date.now() };
+    saveIndex();
+  }
   async function doSweep(mine) {
-    const now = stamp(await currentVersions());
+    const now = await currentVersions();
     const titles = await media.listItems({ kinds: ['movie', 'series'] }), items = [...titles];
     let complete = true;
     for (const s of titles.filter(t => t.kind === 'series')) {
@@ -297,13 +319,24 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
     return { rules: v?.rules ?? versions?.rules ?? null, ready: [...ready], mirrored: [...mirrored] };
   }
 
+  /** Somebody looks at a picture that is waiting to be made again: it goes first, but once is enough */
+  const hurried = new Map();
+  function hurry(id, meta, picture, variant) {
+    const now = versions && stampOf(versions, variant);
+    if (!now || meta.stamp === now || hurried.get(picture) === now) return;
+    if (hurried.size > 5000) hurried.clear();
+    hurried.set(picture, now);
+    add(id, true);
+  }
+
   /** The answer for a picture; { status } when there is none. Never waits for one to be made */
   async function get(id, tag, variant = '') {
     askedFor(variant);
     const e = entryOf(id, tag, variant), meta = e?.key && metaOf(e.key);
     if (meta) {
       const { stamp: _, ...rest } = meta;
-      return { itemId: id, tag, ...rest };
+      hurry(id, meta, at(id, tag, variant), variant);
+      return { itemId: id, tag, ...rest, background: { ...rest.background, client: client() || rest.background.client } };
     }
     if (e?.unsupported) return { status: 'unsupported', reason: e.unsupported };
     if (e?.error && Date.now() - e.at < RETRY) return { status: 'failed' };
@@ -317,7 +350,10 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
   /** Whether a backdrop is shown mirrored, by the current rules. null = not known yet, and is being worked out */
   async function mirrored(item, tag) {
     const e = entryOf(item.id, tag);
-    if (isDone(item, tag, stamp(await currentVersions()))) return !!(e.key && metaOf(e.key).mirror);
+    const now = await currentVersions();
+    if (isDone(item, tag, now)) return !!(e.key && metaOf(e.key).mirror);
+    // The recipe only changes what is behind the picture
+    if (e?.key && e.locked === lockedOf(item) && metaOf(e.key)?.stamp.startsWith(`${now.rules}.${now.render}.`)) return metaOf(e.key).mirror;
     if (e?.error && e.locked === lockedOf(item) && Date.now() - e.at < RETRY) return false;
     add(item.id, true);
     return null;
@@ -335,11 +371,12 @@ function createMasks({ media, matcher, dir, log = console, thumbs = null, layout
   }
 
   return {
-    list, get, mirrored, file, sweep, stop,
+    list, get, mirrored, file, sweep, stop, follow,
     changed: id => add(id, true),
     /** The layouts whose own background clients ask for */
     layouts: () => [...new Set(kept().map(layoutOf).filter(Boolean))],
     status: () => ({ ...status, waiting: queue.length, pictures: Object.entries(index.tags).filter(([k, e]) => e.key && !k.includes('~')).length, variants: kept().filter(Boolean), versions,
+      follows: { content: index.follows?.content ?? null, ready: index.follows?.ready ?? null },
       pass: pass && { at: pass.at, running: pass.running, total: pass.total, done: pass.total - pass.left.size, failed: pass.failed, stopped: pass.stopped, error: pass.error } }),
   };
 }

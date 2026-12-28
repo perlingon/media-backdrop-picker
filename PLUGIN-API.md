@@ -85,7 +85,7 @@ mediaservern ändras aldrig.
 - `image` är backdropen färdig: speglad, flyttad och maskad. `width` ger närmaste bredd uppåt.
 - `<lager>` är namnen i `background.layers`, i dag `tiles` och `main`. `background.picture` är platsen på lagren där `image` ska ligga;
   klienten skalar och beskär lagren därefter.
-- `version` byts när bilden räknats om. Skicka den som `v` till bilderna, så kan de cachas för alltid.
+- `version` byts när bilden räknats om, också när receptet skickats med Push i backdrop-config så att just den bakgrunden ändrats. Skicka den som `v` till bilderna, så kan de cachas för alltid.
 - Annars `{ "status": … }`: `queued` (räknas nu, fråga igen), `stale` (taggen gäller inte längre), `unsupported` (inte
   16:9, för liten eller fel sorts titel), `failed` (försöks igen efter 10 minuter), `off`.
 
@@ -115,7 +115,7 @@ standardvarianten så länge.
 Lagret heter då `sides`. `background.edges` är för den vanliga placeringen och behövs inte.
 
 `/plugin/recipe` är `background.json` från media-image-matchers `GET /recipe`, för klienter som bakar bakgrunden själva när
-ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>-<hash av innehållet>"`, så att ändrade layouter når klienterna utan att numret höjs. Hålls i 5 minuter; 503 om matchern aldrig svarat.
+ingen färdig finns, så att det finns ett enda recept. `ETag` är `"recipe-<version>-<hash av innehållet>"`, så att det som skickas med Push i backdrop-config når klienterna utan att numret höjs. Hålls i högst 5 minuter; 503 om matchern aldrig svarat.
 
 `/plugin/masks` svarar `{ rules, ready, mirrored }` med taggar, så att klienten i förväg vet vilka bilder som är speglade.
 En titel med egen thumb speglas inte, eftersom korten visar thumben. Thumbs som backdrop-picker gjort räknas inte som egna:
@@ -123,6 +123,10 @@ de ritas på den redan speglade backdropen, så en klient ska aldrig spegla en t
 
 Köas när en klient frågar, när backdrop-picker skrivit nya bilder, när en ny titel lagts till, och av den schemalagda
 uppgiften "Generate masks and backgrounds" i Jellyfin (allt som saknas eller har en äldre version av reglerna).
+
+backdrop-picker frågar matchern var tionde sekund om receptet. När det skickats med Push i backdrop-config räknas de bakgrunder om som ändrats,
+i hela biblioteket och direkt. Den gamla bilden lämnas ut tills den nya är klar, och bilder som en klient frågar efter går först.
+`GET /api/masks` visar hur långt det kommit: `pass`, och `follows` med receptet (`content`) och när allt blev klart (`ready`, annars null).
 Nattkörningen (`/api/run`) går inte längre igenom hela biblioteket efter masker, det gör uppgiften.
 `POST /api/masks/run` startar en genomgång, `POST /api/masks/stop` lämnar resten till nästa gång och `GET /api/masks`
 visar läget, med genomgången i `pass`: `{ at, running, total, done, failed, stopped, error }`. Sparas i
