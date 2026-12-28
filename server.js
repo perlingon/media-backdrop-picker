@@ -379,7 +379,7 @@ function scanStatus() {
 }
 
 // ---------- Titlarna i Översikt och Förslag ----------
-const DONEF = path.join(DIR, 'taken.json');               // titlar du sagt "Ta den" till: hur det var innan, för Ångra
+const DONEF = path.join(DIR, 'taken.json');               // titlar du har sparat: hur det var innan, för Ångra
 const LATERF = path.join(DIR, 'later.json');              // titlar du sparat till senare
 /** new = nytt logotypförslag att ta ställning till, help = ingen bild dög, wait = inte färdigskannad, done = klar */
 function stateOf(it, backdrop, line, reviewed) {
@@ -419,7 +419,7 @@ function chooseBackdrop(it, p) {
 const setReviewed = (id, on) => { const rev = load(REVF); if (on) rev[id] = rev[id] || new Date().toISOString(); else delete rev[id]; save(REVF, rev); };
 /** Jellyfin kan ge backdropen en ny tagg när en annan bild sparas */
 const rewritten = id => { itemsAt = 0; imagesChanged(id); };
-/** "Ta den": logotypen sparas, en annan backdrop läggs först om en valts, och titeln är klar */
+/** "Spara": logotypen sparas, en annan backdrop läggs först om en valts, och titeln är klar */
 async function takeTitle(it, { logo, backdrop, thumb }) {
   if (backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
   if (thumb === 'made' || thumb === 'kept') thumbs.choose(it.id, thumb);

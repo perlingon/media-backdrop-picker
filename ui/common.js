@@ -35,7 +35,7 @@ const kindOf = t => t.type === 'Series' ? 'Serie' : 'Film';
 const STATES = { new: 'Nytt förslag', help: 'Behöver dig', done: 'Klar', wait: 'Väntar' };
 let titles = [], scan = { running: false }, loaded = false;
 const titleOf = id => titles.find(t => t.id === id);
-/** Det som väntar i Förslag: det senast tillagda först, det som sparats till senare sist */
+/** Det som väntar i Förslag: det senast tillagda först, det som hoppats över sist */
 const waiting = () => titles.filter(t => t.state === 'new').sort((a, b) => (a.later || 0) - (b.later || 0) || String(b.added || '').localeCompare(String(a.added || '')) || a.name.localeCompare(b.name, 'sv'));
 async function loadTitles(fresh) {
   const r = await api('api/titles' + (fresh ? '?refresh' : ''));

@@ -135,7 +135,7 @@ function bake(which) {
 function makeStage({ nextPicture, nextLogo } = {}) {
   const node = el('div', 'stage'), front = el('div'), note = el('div', 'note'), blank = el('div', 'blank');
   const fullscreen = button('', () => stage.fullscreen(), { cls: 'full', before: 'full', label: 'Helskärm (F)' });
-  // Musen får inte flytta fokus hit: Enter ska fortfarande betyda "Ta den" efter ett klick
+  // Musen får inte flytta fokus hit: Enter ska fortfarande betyda "Spara" efter ett klick
   const turner = (cls, label, act) => { const b = button(label, act, { cls: 'turner ' + cls, after: 'right' }); b.onmousedown = e => e.preventDefault(); return b; };
   const pictures = turner('pictures', 'Nästa bild', () => nextPicture());
   pictures.hidden = true;

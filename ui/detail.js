@@ -1,4 +1,4 @@
-// Detaljsidan: förhandsvisningen, alla backdrops, alla logotyper och säsongerna. Inget sparas förrän "Ta den"
+// Detaljsidan: förhandsvisningen, alla backdrops, alla logotyper och säsongerna. Inget sparas förrän "Spara"
 const STEP = { text: 'Letar efter text i bilderna', dubbletter: 'Rensar ut dubbletter', avsnitt: 'Letar efter avsnittsbilder', personer: 'Räknar personer',
   nyckelbilder: 'Jämför med seriens affischer', 'säsonger': 'Jämför med säsongsaffischerna' };
 const langBadge = b => el('span', 'b ' + (b.lang ? 'lang' : 'tl'), b.lang ? 'text: ' + b.lang : 'textlös');
@@ -19,7 +19,7 @@ function detailPage(view, id) {
   let chosen = { backdrop: undefined, logo: 'current' };
   const steps = [], stage = makeStage(), seg = nowOrNew(['Nu', 'Val'], on => { showNew = on; preview(); });
   const crumb = button(cameFrom === '#/forslag' ? 'Förslag' : 'Översikt', () => { location.hash = cameFrom; }, { cls: 'plain', before: 'left' });
-  const head = el('h1'), sub = el('div', 'muted'), undo = button('Ångra', () => act('undo'), { cls: 'big', before: 'undo' }), take = button('Ta den', () => act('take'), { cls: 'big primary', before: 'check' });
+  const head = el('h1'), sub = el('div', 'muted'), undo = button('Ångra', () => act('undo'), { cls: 'big', before: 'undo' }), take = button('Spara', () => act('take'), { cls: 'big primary', before: 'check' });
   const auto = button('Välj automatiskt', chooseAuto, { cls: 'big' });
   const top = el('div', 'top'), under = el('div', 'under'), name = el('div'), acts = el('div', 'row');
   top.append(crumb); name.append(head, sub); acts.append(undo, auto, take); under.append(name, acts); stage.node.append(seg);

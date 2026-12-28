@@ -1,4 +1,4 @@
-// Förslag: en titel i taget. "Ta den" sparar och går vidare direkt, det som sparas gör det i bakgrunden
+// Förslag: en titel i taget. "Spara och visa nästa" sparar och går vidare direkt, det som sparas gör det i bakgrunden
 const prepared = new Map();
 /** Allt en titel behöver, hämtat i förväg så att nästa visas på en gång */
 function prepare(t) {
@@ -46,7 +46,7 @@ function suggestPage(view) {
   const count = el('span', 'muted'), undo = button('Ångra', undoLast, { cls: 'plain', before: 'undo' });
   const head = el('h1'), sub = el('div', 'muted'), which = el('small'), label = el('span', null, 'Logotyp');
   const prev = button('', () => turn(-1), { before: 'left', label: 'Föregående logotyp' }), next = button('', () => turn(1), { before: 'right', label: 'Nästa logotyp' });
-  const later = button('Senare', putOff, { cls: 'big' }), take = button('Ta den', takeIt, { cls: 'big primary', before: 'check' });
+  const later = button('Hoppa över', putOff, { cls: 'big' }), take = button('Spara och visa nästa', takeIt, { cls: 'big primary', before: 'check' });
   const top = el('div', 'top'), name = el('div'), under = el('div', 'under'), bar = el('div', 'bar'), swap = el('div', 'swap'), keys = el('div', 'keys'), all = el('div'), finished = el('div', 'finished');
   // Thumben: den som finns och den som görs av valen ovanför, och de enfärgade logotyperna som den och andra små bilder får
   const frame = el('div', 'frame'), picks = el('div', 'thumbs'), choice = (what, text) => {
@@ -57,10 +57,10 @@ function suggestPage(view) {
   const kept = choice('kept', 'Thumb nu'), made = choice('made', 'Genererad thumb');
   const pair = el('div', 'tpick'), halves = el('div', 'tbox tones'), tones = ['dark', 'light'].map(k => { const h = el('span', k), i = el('img'); i.alt = k === 'dark' ? 'Ljus logotyp på mörkt' : 'Mörk logotyp på ljust'; h.append(i); halves.append(h); return i; });
   const noTones = el('span', 'none', 'Går inte att göra enfärgad'); halves.append(noTones); pair.append(halves, el('span', 'info', 'Enfärgade logotyper')); picks.append(kept, made, pair);
-  undo.classList.add('push'); later.classList.add('push');
+  later.title = 'Inget sparas, titeln kommer tillbaka sist i Förslag'; undo.classList.add('push'); later.classList.add('push');
   top.append(count, undo); label.append(which); swap.append(prev, label, next); bar.append(swap, later, take);
   name.append(head, sub); under.append(name, button('Öppna alla bilder', () => openTitle(title.id), { cls: 'plain', after: 'right' }));
-  for (const [k, t] of [['↵', 'Ta den'], ['↑ ↓', 'Byt bild'], ['← →', 'Byt logotyp'], ['S', 'Senare'], ['Z', 'Ångra'], ['T', 'Byt thumb'], ['F', 'Helskärm']]) { const s = el('span'); s.append(el('kbd', null, k), t); keys.append(s); }
+  for (const [k, t] of [['↵', 'Spara'], ['↑ ↓', 'Byt bild'], ['← →', 'Byt logotyp'], ['H', 'Hoppa över'], ['Z', 'Ångra'], ['T', 'Byt thumb'], ['F', 'Helskärm']]) { const s = el('span'); s.append(el('kbd', null, k), t); keys.append(s); }
   frame.append(stage.node, picks); all.append(frame, under, bar, keys); view.append(top, all, finished);
   all.hidden = true;
 
@@ -173,7 +173,7 @@ function suggestPage(view) {
     leave() { gone = true; clearTimeout(soon); },
     key(e) {
       const onButton = e.key === 'Enter' && e.target.closest('button, a');
-      const act = { Enter: takeIt, ArrowLeft: () => turn(-1), ArrowRight: () => turn(1), ArrowUp: () => turnPicture(-1), ArrowDown: () => turnPicture(1), s: putOff, z: undoLast, f: () => stage.fullscreen(), t: () => { if (thumbs && data?.list[at]) { thumb = (thumb || thumbs.gets) === 'made' ? 'kept' : 'made'; showThumbs(); } } }[e.key];
+      const act = { Enter: takeIt, ArrowLeft: () => turn(-1), ArrowRight: () => turn(1), ArrowUp: () => turnPicture(-1), ArrowDown: () => turnPicture(1), h: putOff, z: undoLast, f: () => stage.fullscreen(), t: () => { if (thumbs && data?.list[at]) { thumb = (thumb || thumbs.gets) === 'made' ? 'kept' : 'made'; showThumbs(); } } }[e.key];
       if (!act || onButton || e.repeat && e.key === 'Enter') return false;
       act(); return true;
     },
