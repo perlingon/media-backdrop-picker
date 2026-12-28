@@ -75,7 +75,7 @@ button.filled { background: #303030; border-color: transparent; } button.filled:
 .browse { padding-left: max(0px, min(46px, 70px - (100vw - var(--page)) / 2)); } .browse > .top { min-height: 48px; }
 .frame > .swap { position: absolute; opacity: 0; transition: opacity .15s; } .frame:hover > .swap, .frame > .swap:focus-within { opacity: 1; } .frame > .swap::before { content: ''; position: absolute; }
 .swap.across { right: 190px; bottom: calc(100% + 12px); } .swap.across::before { inset: 100% 0 -14px; }
-.swap.down { right: calc(100% + 14px); bottom: 4%; flex-direction: column; } .swap.down > span { width: auto; min-width: 36px; padding: 3px 0; } .swap.down::before { inset: 0 -16px 0 100%; }
+.swap.down { right: calc(100% + 14px); bottom: 24%; flex-direction: column; } .swap.down > span { width: auto; min-width: 36px; padding: 3px 0; } .swap.down::before { inset: 0 -16px 0 100%; }
 @media (hover: none) { .frame > .swap { opacity: 1; } }
 
 .acts { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
