@@ -52,11 +52,8 @@ button.tr:hover:not(:disabled) { background: #ffffff0a; border-color: var(--fain
 .stage .logo { position: absolute; left: 4.5%; bottom: 9%; width: 36%; height: 34%; display: flex; align-items: flex-end; } .stage .logo:not(.turns) { pointer-events: none; }
 .stage .name { left: 4.5%; bottom: 9%; max-width: 42%; font-size: clamp(20px, 3.4vw, 40px); font-weight: 700; line-height: 1.15; }
 .stage .posters { position: absolute; right: 2.4%; bottom: 5%; display: flex; gap: 10px; align-items: flex-end; } .stage .posters img { display: block; width: clamp(34px, 5.9vw, 64px); aspect-ratio: 2 / 3; object-fit: cover; border-radius: 6px; outline: 1px solid #ffffff40; } .stage .posters span { font-size: 11px; display: block; text-align: center; margin-top: 4px; text-shadow: 0 1px 3px #000; }
-/* Nästa bild och nästa logotyp: ett klick var som helst på dem räcker, knappen syns när musen är där */
+/* Ett klick på bilden eller logotypen visar nästa */
 .stage.turns, .stage .logo.turns { cursor: pointer; } .stage button { cursor: pointer; }
-.turner { position: absolute; z-index: 1; padding: 6px 8px 6px 13px; gap: 4px; font-size: 13px; white-space: nowrap; background: #303030e6; border-color: transparent; opacity: 0; transition: opacity .15s; } .turner[hidden] { display: none; } .turner:hover:not(:disabled) { background: #424242; }
-.turner.pictures { right: 20px; top: 50%; transform: translateY(-50%); } .turner.logos-next { left: 0; top: calc(100% + 6px); } .turner.logos-next::before { content: ''; position: absolute; inset: -8px 0 100%; }
-.stage:hover:not(:has(.logo.turns:hover)) .turner.pictures, .logo.turns:hover .turner, .turner:focus-visible { opacity: 1; }
 .stage .seg { position: absolute; left: 24px; top: 22px; } .stage .full { position: absolute; right: 20px; top: 20px; padding: 7px; background: #101010cc; border-color: transparent; opacity: 0; transition: opacity .15s; } .stage:hover .full, .stage .full:focus-visible { opacity: 1; }
 .stage .note { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font-size: 12px; background: #101010cc; border-radius: 99px; padding: 3px 12px; }
 .stage:fullscreen { border-radius: 0; aspect-ratio: auto; } .stage:fullscreen .seg, .stage:fullscreen .full { display: none; }
@@ -75,6 +72,15 @@ button.tr:hover:not(:disabled) { background: #ffffff0a; border-color: var(--fain
 .steady { min-width: 196px; }        /* så att knapparna ligger still när texten byts */
 
 button.filled { background: #303030; border-color: transparent; } button.filled:hover:not(:disabled) { background: #424242; }
+
+/* Bytena av backdrop och logotyp syns när musen är på bilden eller på dem: ← → ovanför den och ↑ ↓ till vänster, som tangenterna */
+.browse { padding-left: max(0px, min(46px, 70px - (100vw - var(--page)) / 2)); } .browse > .top { min-height: 48px; }
+.frame > .swap { position: absolute; opacity: 0; transition: opacity .15s; } .frame:hover > .swap, .frame > .swap:focus-within { opacity: 1; } .frame > .swap::before { content: ''; position: absolute; }
+.swap.across { right: 96px; bottom: calc(100% + 12px); } .swap.across::before { inset: 100% 0 -14px; }
+.swap.down { right: calc(100% + 14px); bottom: 4%; flex-direction: column; } .swap.down > span { width: auto; min-width: 36px; padding: 3px 0; } .swap.down::before { inset: 0 -16px 0 100%; }
+@media (hover: none) { .frame > .swap { opacity: 1; } }
+
+.titled { align-items: flex-start; } .acts { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; } .acts .bar { margin-top: 0; }
 
 /* Thumben i Förslag, nere till höger på bilden */
 .frame { position: relative; } .thumbs { position: absolute; right: 2.4%; bottom: 4%; width: 46%; display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); justify-content: end; align-items: start; gap: 14px; } .tpick { display: block; padding: 0; border: 0; border-radius: 8px; text-align: left; } .tpick .info { display: block; margin-top: 7px; color: #e6e6e6; text-shadow: 0 1px 3px #000, 0 0 8px #000; white-space: nowrap; }
@@ -119,6 +125,7 @@ details { margin-top: 18px; border-top: 1px solid var(--faint); } summary { curs
 
 @media (max-width: 860px) {
   header { grid-template-columns: 1fr auto; padding: 0 12px; } header nav { grid-column: 1; } header nav a { padding: 2px 9px 0; font-size: 14px; } #scaninfo:not(.running) { display: none; }
+  .browse { padding-left: 0; } .swap.down { right: auto; left: 0; bottom: auto; position: static !important; flex-direction: row; justify-content: center; margin-top: 10px; } .swap.down > span { width: 96px; } .swap.across { right: 80px; }
   .thumbs { position: static; width: auto; margin-top: 14px; justify-content: start; grid-template-columns: repeat(3, minmax(0, 1fr)); } .tpick .info { white-space: normal; }
   #view { padding: 18px 14px 40px; } .tr { grid-template-columns: minmax(0, 1fr) auto; } .tr > :nth-child(n+2):not(:last-child) { display: none; } .stage { aspect-ratio: 16 / 10; border-radius: 12px; } .srow { grid-template-columns: 44px 90px minmax(0, 1fr); } .keys { display: none; }
 }
