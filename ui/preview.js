@@ -74,7 +74,8 @@ function paintInto(canvas, baked, plain, shape) {
     return 0;
   }
   // Det bakom den skarpa bilden ritas också smått här, så att ljusheten kan mätas
-  const c = baked.client, w = 160, h = Math.round(w / shape), small = el('canvas'); small.width = w; small.height = h;
+  // Det detaljsidan har eget gäller före det gemensamma
+  const c = { ...baked.client, ...baked.client.looks?.detail }, w = 160, h = Math.round(w / shape), small = el('canvas'); small.width = w; small.height = h;
   const x = small.getContext('2d', { willReadFrequently: true });
   const on = (mode, opacity, act) => { x.globalCompositeOperation = mode === 'normal' ? 'source-over' : mode; x.globalAlpha = opacity; act(); };
   const filled = (g, stops) => { stops.forEach(([at, colour]) => g.addColorStop(limited(at, 0, 1), colour)); x.fillStyle = g; x.fillRect(0, 0, w, h); };
