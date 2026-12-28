@@ -72,7 +72,7 @@ button.tr:hover:not(:disabled) { background: #ffffff0a; border-color: var(--fain
 .section { margin-top: 34px; } .section > .row { margin-bottom: 14px; min-height: 32px; } .section > .row button { padding: 4px 11px; font-size: 13px; }
 .info { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
-.steady { min-width: 224px; }        /* så att knapparna ligger still när texten byts */
+.steady { min-width: 196px; }        /* så att knapparna ligger still när texten byts */
 
 button.filled { background: #303030; border-color: transparent; } button.filled:hover:not(:disabled) { background: #424242; }
 
