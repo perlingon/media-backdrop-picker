@@ -6,7 +6,8 @@ function prepare(t) {
     const made = (async () => {
       const [logos, seasons] = await Promise.all([api('api/logos/' + t.id), t.type === 'Series' ? api(`api/item/${t.id}/seasons`).catch(() => []) : []]);
       const list = logos.candidates.filter(c => !c.reject);
-      list.slice(0, 2).forEach(c => { new Image().src = cropUrl(t.id, c); });
+      // Bara den första: beskärningen kan ta tid medan en skanning pågår, och webbläsaren hämtar bara några bilder åt gången
+      list.slice(0, 1).forEach(c => { new Image().src = cropUrl(t.id, c); });
       if (t.tag) bake({ id: t.id, tag: t.tag }).catch(() => {});
       return { logos, list, seasons };
     })();
@@ -45,13 +46,13 @@ function suggestPage(view) {
     all.hidden = !title; finished.hidden = !!title;
     if (!title) { finished.textContent = loaded ? 'Inga fler förslag just nu.' : 'Hämtar…'; return; }
     const mine = ++shown; at = 0; showNew = true;
-    head.textContent = title.name; sub.textContent = [title.year, kindOf(title), title.unsure ? 'osäkert förslag' : null].filter(Boolean).join(' · '); take.disabled = true;
+    head.textContent = title.name; sub.textContent = [title.year, kindOf(title), title.unsure ? 'osäkert förslag' : null].filter(Boolean).join(' · '); take.disabled = prev.disabled = next.disabled = true; which.textContent = '…'; stage.wait();
     try {
       const got = await prepare(title);
       if (gone || mine !== shown) return;
       data = got; take.disabled = !data.list.length; preview();
       list.slice(1, 3).forEach(t => prepare(t).catch(() => {}));
-    } catch (e) { if (!gone && mine === shown) failed(e); }
+    } catch (e) { if (!gone && mine === shown) { failed(e); stage.show({ name: title.name, backdrop: title.tag ? { id: title.id, tag: title.tag } : null, logo: null }); } }
   }
   function turn(step) { if (!data?.list.length) return; at = (at + step + data.list.length) % data.list.length; showNew = true; preview(); }
   function takeIt() {
