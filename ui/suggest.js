@@ -4,12 +4,11 @@ const prepared = new Map();
 function prepare(t) {
   if (!prepared.has(t.id)) {
     const made = (async () => {
-      const [logos, seasons] = await Promise.all([api('api/logos/' + t.id), t.type === 'Series' ? api(`api/item/${t.id}/seasons`).catch(() => []) : []]);
-      const list = logos.candidates.filter(c => !c.reject);
+      const logos = await api('api/logos/' + t.id), list = logos.candidates.filter(c => !c.reject);
       // Bara den första: beskärningen kan ta tid medan en skanning pågår, och webbläsaren hämtar bara några bilder åt gången
       list.slice(0, 1).forEach(c => { new Image().src = cropUrl(t.id, c); });
       if (t.tag) bake({ id: t.id, tag: t.tag }).catch(() => {});
-      return { logos, list, seasons };
+      return { logos, list };
     })();
     prepared.set(t.id, made); made.catch(() => prepared.delete(t.id));
   }
@@ -42,39 +41,80 @@ const taken = [];                            // det som tagits den här gången,
 let saves = Promise.resolve();               // en i taget, i ordning
 
 function suggestPage(view) {
-  let title = null, data = null, at = 0, pics = [null], pic = 0, showNew = true, gone = false, shown = 0;
-  const stage = makeStage({ nextPicture: () => turnPicture(1), nextLogo: () => turn(1) }), seg = nowOrNew(['Nu', 'Förslag'], on => { showNew = on; preview(); });
+  let title = null, data = null, at = 0, pics = [null], pic = 0, thumbs = null, thumb = null, gone = false, shown = 0;
+  const stage = makeStage({ nextPicture: () => turnPicture(1), nextLogo: () => turn(1) });
   const count = el('span', 'muted'), undo = button('Ångra', undoLast, { cls: 'plain', before: 'undo' });
   const head = el('h1'), sub = el('div', 'muted'), which = el('small'), label = el('span', null, 'Logotyp');
   const prev = button('', () => turn(-1), { before: 'left', label: 'Föregående logotyp' }), next = button('', () => turn(1), { before: 'right', label: 'Nästa logotyp' });
   const later = button('Senare', putOff, { cls: 'big' }), take = button('Ta den', takeIt, { cls: 'big primary', before: 'check' });
   const top = el('div', 'top'), name = el('div'), under = el('div', 'under'), bar = el('div', 'bar'), swap = el('div', 'swap'), keys = el('div', 'keys'), all = el('div'), finished = el('div', 'finished');
+  // Thumben: den som finns och den som görs av valen ovanför, och de enfärgade logotyperna som den och andra små bilder får
+  const frame = el('div', 'frame'), picks = el('div', 'thumbs'), choice = (what, text) => {
+    const b = el('button', 'tpick'), img = el('img'), empty = el('span', 'none'), box = el('span', 'tbox'); b.type = 'button'; img.alt = '';
+    box.append(img, empty); b.append(box, el('span', 'info', text)); b.onmousedown = e => e.preventDefault(); b.onclick = () => { thumb = what; showThumbs(); };
+    return Object.assign(b, { img, empty, box });
+  };
+  const kept = choice('kept', 'Thumb nu'), made = choice('made', 'Genererad thumb');
+  const pair = el('div', 'tpick'), halves = el('div', 'tbox tones'), tones = ['dark', 'light'].map(k => { const h = el('span', k), i = el('img'); i.alt = k === 'dark' ? 'Ljus logotyp på mörkt' : 'Mörk logotyp på ljust'; h.append(i); halves.append(h); return i; });
+  const noTones = el('span', 'none', 'Går inte att göra enfärgad'); halves.append(noTones); pair.append(halves, el('span', 'info', 'Enfärgade logotyper')); picks.append(kept, made, pair);
   undo.classList.add('push'); later.classList.add('push');
-  top.append(count, undo); label.append(which); swap.append(prev, label, next); bar.append(swap, later, take); stage.node.append(seg);
+  top.append(count, undo); label.append(which); swap.append(prev, label, next); bar.append(swap, later, take);
   name.append(head, sub); under.append(name, button('Öppna alla bilder', () => openTitle(title.id), { cls: 'plain', after: 'right' }));
-  for (const [k, t] of [['↵', 'Ta den'], ['↑ ↓', 'Byt bild'], ['← →', 'Byt logotyp'], ['S', 'Senare'], ['Z', 'Ångra'], ['N', 'Nu eller förslag'], ['F', 'Helskärm']]) { const s = el('span'); s.append(el('kbd', null, k), t); keys.append(s); }
-  all.append(stage.node, under, bar, keys); view.append(top, all, finished);
+  for (const [k, t] of [['↵', 'Ta den'], ['↑ ↓', 'Byt bild'], ['← →', 'Byt logotyp'], ['S', 'Senare'], ['Z', 'Ångra'], ['T', 'Byt thumb'], ['F', 'Helskärm']]) { const s = el('span'); s.append(el('kbd', null, k), t); keys.append(s); }
+  frame.append(stage.node, picks); all.append(frame, under, bar, keys); view.append(top, all, finished);
   all.hidden = true;
 
+  /** En bild blinkar tills den är inläst. Utan src står texten där i stället */
+  function fill(img, box, src, empty, text, failedText) {
+    if (img.dataset.src === (src || '')) return;
+    img.dataset.src = src || ''; img.hidden = true; empty.hidden = !!src; empty.textContent = text; box.classList.toggle('loading', !!src);
+    img.onload = () => { img.hidden = false; box.classList.remove('loading'); };
+    img.onerror = () => { box.classList.remove('loading'); empty.hidden = false; empty.textContent = failedText; };
+    if (src) img.src = src; else img.removeAttribute('src');
+  }
+  let soon = null;
+  function showThumbs() {
+    const c = data?.list[at], what = thumb || thumbs?.gets;
+    [[kept, 'kept'], [made, 'made']].forEach(([b, k]) => { b.setAttribute('aria-pressed', what === k); b.disabled = !thumbs || (k === 'made' && !c); });
+    clearTimeout(soon);
+    if (!thumbs) return;
+    fill(kept.img, kept.box, thumbs.kept ? `api/title/${title.id}/thumb/kept?v=${shown}` : null, kept.empty, 'Ingen thumb', 'Kunde inte hämtas');
+    // Ritas om först när man stannat vid en bild och en logotyp
+    soon = setTimeout(() => {
+      if (gone || !c) return;
+      fill(made.img, made.box, `api/title/${title.id}/thumb/made?logo=${c.key}${pics[pic] ? '&backdrop=' + encodeURIComponent(pics[pic]) : ''}`, made.empty, '', 'Kunde inte göras');
+      const base = `api/logos/${title.id}/tone/${c.key}/`;
+      noTones.hidden = true;
+      tones.forEach((i, n) => { const src = base + ['dark', 'light'][n]; if (i.dataset.src === src) { noTones.hidden = !i.failed; return; } i.dataset.src = src; i.failed = false; i.hidden = true; halves.classList.add('loading');
+        i.onload = () => { i.hidden = false; halves.classList.remove('loading'); }; i.onerror = () => { i.failed = true; halves.classList.remove('loading'); noTones.hidden = false; }; i.src = src; });
+    }, 350);
+  }
+  function clearThumbs() {
+    thumbs = thumb = null; clearTimeout(soon);
+    [kept, made].forEach(b => { b.img.dataset.src = '-'; b.img.hidden = b.empty.hidden = true; b.box.classList.add('loading'); });
+    tones.forEach(i => { i.dataset.src = ''; i.hidden = true; }); noTones.hidden = true; halves.classList.add('loading'); showThumbs();
+  }
   function preview() {
     if (!data) return;
-    const c = data.list[at], now = currentLogo(title.id, data.logos);
-    seg.set(showNew); which.textContent = `${at + 1} av ${data.list.length}`;
+    const c = data.list[at];
+    which.textContent = `${at + 1} av ${data.list.length}`;
     prev.disabled = next.disabled = data.list.length < 2;
-    stage.show({ name: title.name, seasons: data.seasons, backdrop: showNew && pics[pic] ? { path: pics[pic] } : title.tag ? { id: title.id, tag: title.tag } : null,
-      pictures: pics.length > 1 ? `${pic + 1} av ${pics.length}` : null, logos: data.list.length > 1 ? which.textContent : null, logo: showNew ? c && { src: cropUrl(title.id, c), seen: c.seen, cropped: true } : now });
+    stage.show({ name: title.name, backdrop: pics[pic] ? { path: pics[pic] } : title.tag ? { id: title.id, tag: title.tag } : null,
+      pictures: pics.length > 1 ? `${pic + 1} av ${pics.length}` : null, logos: data.list.length > 1 ? which.textContent : null, logo: c ? { src: cropUrl(title.id, c), seen: c.seen, cropped: true } : null });
+    showThumbs();
   }
   async function open() {
     const list = waiting(); title = list[0] || null; data = null; undo.disabled = !taken.length;
     count.textContent = title ? `${nr(list.length)} kvar` : '';
     all.hidden = !title; finished.hidden = !!title;
     if (!title) { finished.textContent = loaded ? 'Inga fler förslag just nu.' : 'Hämtar…'; return; }
-    const mine = ++shown; at = 0; pics = [null]; pic = 0; showNew = true;
+    const mine = ++shown; at = 0; pics = [null]; pic = 0; clearThumbs();
     head.textContent = title.name; sub.textContent = [title.year, kindOf(title), title.unsure ? 'osäkert förslag' : null].filter(Boolean).join(' · '); take.disabled = prev.disabled = next.disabled = true; which.textContent = '…'; stage.wait();
     try {
       const got = await prepare(title);
       if (gone || mine !== shown) return;
       data = got; take.disabled = !data.list.length; preview();
+      api(`api/title/${title.id}/thumb`).then(t => { if (!gone && mine === shown) { thumbs = t; showThumbs(); } }).catch(() => {});
       list.slice(1, 3).forEach(t => prepare(t).catch(() => {}));
       findPictures(mine).then(() => { if (!gone && mine === shown && list[1]) picturesOf(list[1]).catch(() => {}); });
     } catch (e) { if (!gone && mine === shown) { failed(e); stage.show({ name: title.name, backdrop: title.tag ? { id: title.id, tag: title.tag } : null, logo: null }); } }
@@ -92,17 +132,17 @@ function suggestPage(view) {
   }
   function turnPicture(step) {
     if (!data || pics.length < 2) return;
-    pic = (pic + step + pics.length) % pics.length; showNew = true; preview();
+    pic = (pic + step + pics.length) % pics.length; preview();
     // Nästa görs i ordning medan man tittar på den här
     const mine = shown, here = pic, after = pics[(pic + step + pics.length) % pics.length];
     if (after) Promise.resolve(pics[pic] && bake({ path: pics[pic] })).catch(() => {}).then(() => { if (!gone && mine === shown && here === pic) bake({ path: after }).catch(() => {}); });
   }
-  function turn(step) { if (!data?.list.length) return; at = (at + step + data.list.length) % data.list.length; showNew = true; preview(); }
+  function turn(step) { if (!data?.list.length) return; at = (at + step + data.list.length) % data.list.length; preview(); }
   function takeIt() {
     if (!data?.list[at]) return;
-    const t = title, logo = data.list[at].key, backdrop = pics[pic] || undefined;
+    const t = title, logo = data.list[at].key, backdrop = pics[pic] || undefined, picked = thumb || undefined;
     t.state = 'done'; taken.push(t.id); showCount(); open();
-    saves = saves.then(() => post(`api/title/${t.id}/take`, { logo, backdrop })).then(() => {
+    saves = saves.then(() => post(`api/title/${t.id}/take`, { logo, backdrop, thumb: picked })).then(() => {
       if (!backdrop) return;
       prepPictures.delete(t.id);
       settled(t.id).then(last => { if (last?.status === 'error') toast(`${t.name}: bilden sparades inte: ${last.error}`); return newTag(t.id); }).catch(() => {});
@@ -130,10 +170,10 @@ function suggestPage(view) {
     tab: 'suggest',
     // Titeln man tittar på får stå kvar när listan uppdateras
     titles() { if (!title || titleOf(title.id)?.state !== 'new') open(); else { title = titleOf(title.id); count.textContent = `${nr(waiting().length)} kvar`; } },
-    leave() { gone = true; },
+    leave() { gone = true; clearTimeout(soon); },
     key(e) {
       const onButton = e.key === 'Enter' && e.target.closest('button, a');
-      const act = { Enter: takeIt, ArrowLeft: () => turn(-1), ArrowRight: () => turn(1), ArrowUp: () => turnPicture(-1), ArrowDown: () => turnPicture(1), s: putOff, z: undoLast, f: () => stage.fullscreen(), n: () => { showNew = !showNew; preview(); } }[e.key];
+      const act = { Enter: takeIt, ArrowLeft: () => turn(-1), ArrowRight: () => turn(1), ArrowUp: () => turnPicture(-1), ArrowDown: () => turnPicture(1), s: putOff, z: undoLast, f: () => stage.fullscreen(), t: () => { if (thumbs && data?.list[at]) { thumb = (thumb || thumbs.gets) === 'made' ? 'kept' : 'made'; showThumbs(); } } }[e.key];
       if (!act || onButton || e.repeat && e.key === 'Enter') return false;
       act(); return true;
     },

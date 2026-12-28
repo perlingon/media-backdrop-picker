@@ -420,8 +420,9 @@ const setReviewed = (id, on) => { const rev = load(REVF); if (on) rev[id] = rev[
 /** Jellyfin kan ge backdropen en ny tagg när en annan bild sparas */
 const rewritten = id => { itemsAt = 0; imagesChanged(id); };
 /** "Ta den": logotypen sparas, en annan backdrop läggs först om en valts, och titeln är klar */
-async function takeTitle(it, { logo, backdrop }) {
+async function takeTitle(it, { logo, backdrop, thumb }) {
   if (backdrop && busy.has(it.id)) throw new Error('titeln uppdateras redan');
+  if (thumb === 'made' || thumb === 'kept') thumbs.choose(it.id, thumb);
   const st = load(STATE)[it.id], was = { reviewed: !!load(REVF)[it.id], override: overrideFor(it, load(OVRF)), paths: Array.isArray(st) ? st : null };
   if (logo !== undefined) {
     const c = logo && logo !== 'current' ? logos.candidate(it.id, logo) : null;
@@ -435,6 +436,7 @@ async function takeTitle(it, { logo, backdrop }) {
   // Det som gällde före det första valet
   done[it.id] = { at: Date.now(), was: old?.was || was, backdrop: !!backdrop || !!old?.backdrop }; save(DONEF, done);
   const later = load(LATERF); if (later[it.id]) { delete later[it.id]; save(LATERF, later); }
+  if (thumb) thumbs.changed(it.id);
 }
 async function undoTitle(it) {
   const done = load(DONEF), d = done[it.id];
@@ -460,12 +462,62 @@ function previewOf(p) {
       const r = await fetch(MATCHER + '/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: tmdbImg(p, 'w1280'), widths: [1280] }), signal: AbortSignal.timeout(120000) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error('media-image-matcher: ' + (j.error || r.status));
-      return j.unsupported ? { status: 'unsupported' } : drawn(j, 'data:image/webp;base64,' + Object.values(j.images)[0], l => 'data:image/webp;base64,' + l.image);
+      return j.unsupported ? { status: 'unsupported' } : { mirror: !!j.decision?.mirror, ...drawn(j, 'data:image/webp;base64,' + Object.values(j.images)[0], l => 'data:image/webp;base64,' + l.image) };
     })();
     previews.set(p, made); made.catch(() => previews.delete(p));
     if (previews.size > 12) previews.delete(previews.keys().next().value);
   }
   return previews.get(p);
+}
+/** Speglas en backdrop om thumben är vår? En titel med egen thumb speglas annars inte, så maskerna vet det inte alltid */
+const mirrors = new Map();
+async function mirrorOf(item, n, image) {
+  if (!item.imageTags?.Thumb && masks) { const known = await masks.mirrored(item, item.backdropTags[n]).catch(() => null); if (known !== null) return known; }
+  const key = item.id + item.backdropTags[n];
+  if (!mirrors.has(key)) {
+    const r = await fetch(MATCHER + '/mask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image, widths: [1280] }), signal: AbortSignal.timeout(120000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('media-image-matcher: ' + (j.error || r.status));
+    mirrors.set(key, !!j.decision?.mirror);
+    if (mirrors.size > 500) mirrors.delete(mirrors.keys().next().value);
+  }
+  return mirrors.get(key);
+}
+/** De enfärgade logotyperna som de blir om den kandidaten väljs, null om det inte går att göra några */
+const tones = new Map();
+function tonesOf(id, logo) {
+  const key = id + logo;
+  if (!tones.has(key)) {
+    const made = bakes.tryOut(id, logo);
+    tones.set(key, made); made.catch(() => tones.delete(key));
+    if (tones.size > 40) tones.delete(tones.keys().next().value);
+  }
+  return tones.get(key);
+}
+/** Thumben som den blir med en viss logotyp (kandidatens url) och backdrop (sökväg, eller null för den som är först) */
+const drafts = new Map();
+async function thumbDraft(id, logo, backdrop) {
+  const item = await media.getItem(id), other = item && thumbs.options(item).other, n = other && !backdrop && item.backdropTags.length > 1 ? 1 : 0;
+  // Med "Hellre en annan" blir den som är först nu titelns andra när en ny väljs
+  if (other && item.backdropTags.length) backdrop = null;
+  if (!item || (!backdrop && !item.backdropTags.length)) return null;
+  const key = [id, logo, backdrop || item.backdropTags[n], !!item.imageTags?.Thumb].join('|');
+  if (!drafts.has(key)) {
+    const made = (async () => {
+      const light = (await tonesOf(id, logo))?.dark || await logos.crop(logo);          // media-image-matcher vänder den själv på ljusa bilder
+      if (backdrop) {
+        const seen = await previewOf(backdrop);
+        return thumbs.draw({ url: tmdbImg(backdrop, 'w1280') }, { image: light.toString('base64') }, !!seen.mirror);
+      }
+      const r = await media.fetchImage(id, 'Backdrop', n, { tag: item.backdropTags[n] });
+      if (!r.ok) throw new Error(`Jellyfin ${r.status} (Backdrop)`);
+      const image = Buffer.from(await r.arrayBuffer()).toString('base64');
+      return thumbs.draw({ image }, { image: light.toString('base64') }, await mirrorOf(item, n, image));
+    })();
+    drafts.set(key, made); made.catch(() => drafts.delete(key));
+    if (drafts.size > 40) drafts.delete(drafts.keys().next().value);
+  }
+  return drafts.get(key);
 }
 const okPath = p => typeof p === 'string' && (/^\/[\w.-]+$/.test(p) || /^https?:\/\/[^\s"'<>]+$/.test(p));
 async function variantIn(u) {
@@ -1358,9 +1410,36 @@ http.createServer(async (req, res) => {
       if (t[2] === 'undo') await undoTitle(it);
       if (t[2] === 'take') {
         if (body.backdrop && body.backdrop !== 'auto' && !okPath(body.backdrop)) return send(res, 400, { error: 'ogiltig bild' });
+        if (body.thumb !== undefined && !['made', 'kept'].includes(body.thumb)) return send(res, 400, { error: 'thumb ska vara made eller kept' });
         await takeTitle(it, body);
       }
       return send(res, 200, { ok: true });
+    }
+    const th = req.method === 'GET' && p.match(/^\/api\/title\/([0-9a-f]+)\/thumb(?:\/(kept|made))?$/);
+    if (th) {
+      if (th[2] === 'made') {
+        const c = logos.candidate(th[1], u.searchParams.get('logo') || ''), want = u.searchParams.get('backdrop');
+        if (!c || (want && !okPath(want))) return send(res, 400, { error: 'ogiltig bild' });
+        const body = await thumbDraft(th[1], c.url, want);
+        if (!body) return send(res, 404, { error: 'ingen backdrop' });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+        return res.end(body);
+      }
+      const item = await media.getItem(th[1]);
+      if (!item) return send(res, 404, { error: 'okänt objekt' });
+      await thumbs.settle(item);
+      if (!th[2]) return send(res, 200, thumbs.options(item));
+      const now = await thumbs.kept(item);
+      if (!now) return send(res, 404, { error: 'ingen thumb' });
+      res.writeHead(200, { 'Content-Type': now.type, 'Cache-Control': 'no-store' });
+      return res.end(now.data);
+    }
+    const tone = req.method === 'GET' && p.match(/^\/api\/logos\/([0-9a-f]+)\/tone\/([0-9a-f]{16})\/(dark|light)$/);
+    if (tone) {
+      const c = logos.candidate(tone[1], tone[2]), body = c && (await tonesOf(tone[1], c.url))?.[tone[3]];
+      if (!body) return send(res, 404, { error: 'ingen enfärgad logotyp' });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+      return res.end(body);
     }
     const mask = req.method === 'GET' && p.match(/^\/api\/mask\/([0-9a-f]+)(?:\/([a-z]{1,20}))?$/);
     if (mask) {

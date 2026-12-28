@@ -72,6 +72,12 @@ button.tr:hover:not(:disabled) { background: #ffffff0a; border-color: var(--fain
 .section { margin-top: 34px; } .section > .row { margin-bottom: 14px; min-height: 32px; } .section > .row button { padding: 4px 11px; font-size: 13px; }
 .info { color: var(--muted); font-size: 12px; margin-top: 6px; }
 
+/* Thumben i Förslag, nere till höger på bilden */
+.frame { position: relative; } .thumbs { position: absolute; right: 2.4%; bottom: 4%; width: 46%; display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); justify-content: end; align-items: start; gap: 14px; } .tpick { display: block; padding: 0; border: 0; border-radius: 8px; text-align: left; } .tpick .info { display: block; margin-top: 7px; color: #e6e6e6; text-shadow: 0 1px 3px #000, 0 0 8px #000; white-space: nowrap; }
+.tbox { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--panel); outline: 2px solid transparent; outline-offset: 3px; box-shadow: 0 0 0 1px #ffffff40; } .tbox > img { width: 100%; height: 100%; object-fit: cover; } .tbox .none { font-size: 13px; color: var(--muted); } .tbox [hidden] { display: none; } .tbox.loading { animation: blink .9s ease-in-out infinite alternate; }
+button.tpick:hover:not(:disabled) .tbox { outline-color: #616161; } button.tpick[aria-pressed=true] .tbox { outline-color: var(--accent) !important; }
+.tones > span:not(.none) { flex: 1; height: 100%; padding: 10px; display: flex; align-items: center; justify-content: center; min-width: 0; background: #161616; } .tones > .light { background: #d6d6d6 !important; } .tones img { max-width: 100%; max-height: 60%; } .tones .none { position: absolute; background: #161616e6; padding: 3px 9px; border-radius: 6px; }
+
 /* Kandidaterna: en vald bild har en blå ram en bit utanför */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; }
 .card { position: relative; border-radius: 6px; background: #000; cursor: pointer; aspect-ratio: 16 / 9; outline: 2px solid transparent; outline-offset: 3px; display: block; padding: 0; border: 0; width: 100%; } .card > img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 6px; }
@@ -109,6 +115,7 @@ details { margin-top: 18px; border-top: 1px solid var(--faint); } summary { curs
 
 @media (max-width: 860px) {
   header { grid-template-columns: 1fr auto; padding: 0 12px; } header nav { grid-column: 1; } header nav a { padding: 2px 9px 0; font-size: 14px; } #scaninfo:not(.running) { display: none; }
+  .thumbs { position: static; width: auto; margin-top: 14px; justify-content: start; grid-template-columns: repeat(3, minmax(0, 1fr)); } .tpick .info { white-space: normal; }
   #view { padding: 18px 14px 40px; } .tr { grid-template-columns: minmax(0, 1fr) auto; } .tr > :nth-child(n+2):not(:last-child) { display: none; } .stage { aspect-ratio: 16 / 10; border-radius: 12px; } .srow { grid-template-columns: 44px 90px minmax(0, 1fr); } .keys { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .dots span { opacity: 1; } }

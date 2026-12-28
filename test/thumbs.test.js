@@ -144,6 +144,26 @@ test('who owns the thumb, for the mirroring of the backdrop', async () => {
   assert.equal(thumbs.owns(items.empty), true);
 });
 
+test('what is picked for a title goes before the mode, until it is undone', async () => {
+  thumbs.choose('has', 'made'); thumbs.choose('empty', 'kept');
+  assert.equal(thumbs.active(), true);
+  await thumbs.run();                                  // though they are turned off
+  assert.equal(thumbOf('has'), 'sea+JAWS v1');
+  assert.deepEqual(thumbs.options(items.has), { kept: true, gets: 'made', other: false });
+  assert.equal((await thumbs.kept(items.has)).data.toString(), 'theirs');
+  thumbs = make();                                     // remembered after a restart
+  thumbs.change({ mode: 'prefer' }); await thumbs.run();
+  assert.equal(thumbOf('empty'), undefined);
+  thumbs.choose('has', 'kept'); await thumbs.run();
+  assert.equal(thumbOf('has'), 'theirs');
+  await thumbs.undo('empty');
+  assert.deepEqual(thumbs.options(items.empty), { kept: false, gets: 'made', other: false });
+  thumbs.change({ mode: 'missing' });
+  assert.equal(thumbs.options(items.waits).gets, 'made');
+  thumbs.choose('gone', 'made'); await thumbs.run();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'thumbs', 'choices.json'))).gone, undefined);
+});
+
 test('another backdrop than the chosen one, where there is one', async () => {
   items.empty.backdropTags.push('second'); items.empty.files.Backdrop1 = 'forest';
   thumbs.change({ mode: 'prefer', backdrop: 'other' }); await thumbs.run();
