@@ -19,7 +19,7 @@ cat > "$out/meta.json" <<JSON
   "targetAbi": "12.4.0.0",
   "version": "$VERSION",
   "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "changelog": "0.10.0: placement=center gives a picture for the middle of a wide screen, faded at both sides.",
+  "changelog": "0.11.0: layout gives the screen background of one layout, for those that have their own in the recipe.",
   "status": "Active",
   "autoUpdate": false,
   "imagePath": "thumbnail.png",

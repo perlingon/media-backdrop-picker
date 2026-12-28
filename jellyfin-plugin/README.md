@@ -21,7 +21,7 @@ the plugin only asks `/plugin/*` (see `../PLUGIN-API.md`) and hands the answer t
 - **Masks for clients**: any signed-in user may ask for the finished backdrop and the blurred screen background
   (JSON and statuses: `../PLUGIN-API.md`). `GET /BackdropPicker/Masks`, `GET /BackdropPicker/Mask/{itemId}?tag=` and
   `GET /BackdropPicker/Mask/{itemId}/{image|mask|<layer>}?tag=&v=&width=`,
-  both with `fade`, `shift` and `placement` for other variants of the picture. `GET /BackdropPicker/Recipe` gives the
+  both with `fade`, `shift`, `placement` and `layout` for other variants of the picture. `GET /BackdropPicker/Recipe` gives the
   recipe the backgrounds are baked with, for clients that bake one themselves when there is no finished one. With `v` (the answer's `version`) the
   pictures may be cached forever. 503 with `not-configured`, `backend-error` or `backend-down` when the backend can't answer.
 - **Logos for clients**: `GET /BackdropPicker/Logo/{itemId}` says which logos a film or show has, and
