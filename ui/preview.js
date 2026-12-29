@@ -96,10 +96,12 @@ function paintInto(canvas, baked, plain, shape) {
   }
   add({ left: pc(p.left), top: pc(p.top), width: pc(p.width), aspectRatio: 16 / 9, ...layoutMask(c.layouts?.detail?.mask) }, 'img').src = baked.image;
   // Layoutens egna vinjetter eller de gemensamma. Masker som gjordes med ett äldre recept har en enda
+  // Svagare när bilden har en enfärgad kant eller står på en färg
+  const flat = baked.filled || Object.keys(baked.edges || {}).length > 0;
   for (const v of c.vignettes ? c.vignettes.detail || c.vignettes.general || [] : [c.vignette]) {
     const steps = vignetteSteps(v);
     if (v?.off || !Array.isArray(v?.centre) || steps.length < 2) continue;
-    const stops = steps.map(([at, darkness]) => [at, `rgb(0 0 0 / ${darkness})`]), radius = v.radius * Math.hypot(1, 1 / shape);
+    const stops = steps.map(([at, darkness]) => [at, `rgb(0 0 0 / ${darkness * (flat ? v.flat_edge_opacity ?? 1 : 1)})`]), radius = v.radius * Math.hypot(1, 1 / shape);
     add({ ...whole, background: `radial-gradient(circle ${pc(radius).replace('%', 'cqw')} at ${v.centre.map(pc).join(' ')}, ${css(stops)})`, mixBlendMode: v.blend });
     on(v.blend, 1, () => filled(x.createRadialGradient(v.centre[0] * w, v.centre[1] * h, 0, v.centre[0] * w, v.centre[1] * h, radius * w), stops));
   }
