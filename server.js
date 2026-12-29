@@ -457,7 +457,7 @@ async function undoTitle(it) {
 
 // ---------- Förhandsvisningen: bilden, masken och bakgrunden som appen ritar dem ----------
 const previews = new Map();                                // backdrops som provas utan att ligga i Jellyfin
-const drawn = (m, image, layer) => ({ image, layers: m.background.layers.map(l => ({ blend: l.blend, src: layer(l) })),
+const drawn = (m, image, layer) => ({ image, filled: m.background.layers.some(l => l.name === 'fill'), layers: m.background.layers.map(l => ({ blend: l.blend, src: layer(l) })),
   screen: m.background.screen, picture: m.background.picture, edges: m.background.edges, client: m.background.client });
 function previewOf(p) {
   if (!previews.has(p)) {
