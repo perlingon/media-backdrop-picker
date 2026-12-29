@@ -1,5 +1,5 @@
 // Titelns egen sida: samma vy som i Förslag, och under den alla backdrops, alla logotyper och säsongerna
-const STEP = { text: 'Letar efter text i bilderna', dubbletter: 'Rensar ut dubbletter', avsnitt: 'Letar efter avsnittsbilder', personer: 'Räknar personer',
+const STEP = { text: 'Letar efter text i bilderna', dubbletter: 'Rensar ut dubbletter', avsnitt: 'Letar efter avsnittsbilder', personer: 'Räknar personer', ljusstyrka: 'Mäter ljusstyrkan',
   nyckelbilder: 'Jämför med seriens affischer', 'säsonger': 'Jämför med säsongsaffischerna' };
 const langBadge = b => el('span', 'b ' + (b.lang ? 'lang' : 'tl'), b.lang ? 'text: ' + b.lang : 'textlös');
 const cropUrl = (id, c) => `api/logos/${id}/crop/${c.key}`;

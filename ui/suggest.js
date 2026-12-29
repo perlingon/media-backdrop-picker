@@ -17,7 +17,7 @@ function prepare(t) {
 /** Bilderna att bläddra bland: den som ligger i Jellyfin (null) och sedan de textlösa, de som rankas högst först */
 async function pictures(t) {
   const d = await api(`api/item/${t.id}?quick`), now = d.current[0] || d.override;
-  return { list: [null, ...d.backdrops.filter(b => b.lang === null && b.path !== now).map(b => b.path)], done: !d.pending.includes('dubbletter') };
+  return { list: [null, ...d.backdrops.filter(b => b.lang === null && b.path !== now).map(b => b.path)], done: !['dubbletter', 'ljusstyrka'].some(p => d.pending.includes(p)) };
 }
 const prepPictures = new Map();
 function picturesOf(t) {
@@ -83,7 +83,7 @@ function suggestPage(view) {
       findPictures(mine).then(() => { if (!gone && mine === shown && list[1]) picturesOf(list[1]).catch(() => {}); });
     } catch (e) { if (!gone && mine === shown) { failed(e); stage.show({ name: title.name, backdrop: title.tag ? { id: title.id, tag: title.tag } : null, logo: null }); } }
   }
-  /** Bilderna får komma lite senare. Är dubbletterna inte bortsorterade än hämtas de igen, så länge man inte har börjat bläddra */
+  /** Bilderna får komma lite senare. Är dubbletterna inte bortsorterade eller ljusheten inte mätt än hämtas de igen, så länge man inte har börjat bläddra */
   async function findPictures(mine) {
     for (let n = 0; n < 6; n++) {
       const got = await picturesOf(title).catch(() => null);

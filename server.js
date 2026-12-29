@@ -171,6 +171,7 @@ async function wantedPaths(it, count = COUNT) {
     try { const sp = (await singleSeason(it).catch(() => false)) ? {} : await seasonalFor(it); const free = paths.filter(p => !sp[p]); if (free.length) paths = [...free, ...paths.filter(p => sp[p])]; }
     catch (e) { console.error('seasonal', e.message); }
   }
+  const li = await lightOf(paths);
   if (ov) paths = [ov, ...paths.filter(p => p !== ov)];
   try {
     const allData = await tmdbImages(tmdbType(it), it.tmdb, 'null,en,sv').then(x => withExtras(x, extra)).catch(() => data);
@@ -203,7 +204,8 @@ async function wantedPaths(it, count = COUNT) {
       const val = p => pop(p) + RES_BONUS(Math.max(...members[g[p] ?? p].map(q => widths[q] || 0)))
         + PEOPLE_BONUS(members[g[p] ?? p].reduce((m, q) => ppl2[q] == null ? m : Math.max(m ?? -1, ppl2[q]), null))
         + (isKA(p) ? KEYART_BONUS : 0);
-      rest.sort((a, b) => (tier(a) - tier(b)) || (val(b) - val(a)) || ((widths[b] || 0) - (widths[a] || 0)) || (idx.get(a) - idx.get(b)));
+      const last = p => light.last(li[members[g[p] ?? p].find(q => li[q] != null)]);
+      rest.sort((a, b) => (tier(a) - tier(b)) || (last(a) - last(b)) || (val(b) - val(a)) || ((widths[b] || 0) - (widths[a] || 0)) || (idx.get(a) - idx.get(b)));
       paths = ov ? [ov, ...rest] : rest;
       const seen = new Set(); paths = paths.filter(p => { const k = g[p] ?? p; if (seen.has(k)) return false; seen.add(k); return true; });
     }
@@ -247,6 +249,14 @@ async function setFirst(it, ov) {
   const st = load(STATE)[it.id];
   if (!Array.isArray(st) || !st.length) return fullApply(it);
   return writePaths(it, [ov, ...st.filter(p => p !== ov)].slice(0, COUNT));
+}
+
+// ---------- Önskad ljusstyrka (light.js) ----------
+const light = require('./light').createLight({ matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR });
+/** { path: ljushet } för TMDB-sökvägar och URL:er */
+async function lightOf(paths) {
+  const got = await light.of(paths.map(p => tmdbImg(p, 'w300')));
+  return Object.fromEntries(paths.map(p => [p, got[tmdbImg(p, 'w300')]]).filter(([, v]) => v != null));
 }
 
 // ---------- Logotyper (logos.js) ----------
@@ -855,7 +865,7 @@ function mergeDups(list, g, ov, cur) {
     const keep = idx.find(i => list[i].path === ov) ?? idx.find(i => cur.includes(list[i].path)) ?? idx.reduce((m, i) => (list[i].w || 0) > (list[m].w || 0) ? i : m, idx[0]);
     const b = { ...list[keep], dups: idx.length - 1 };
     if (!b.seasons) for (const i of idx) if (list[i].seasons) { b.seasons = list[i].seasons; break; }
-    for (const i of idx) { if (list[i].episode && !b.episode) b.episode = list[i].episode; if (list[i].used) b.used = true; if (list[i].keyart) b.keyart = true; if (list[i].people != null) b.people = Math.max(b.people ?? -1, list[i].people); }
+    for (const i of idx) { if (list[i].episode && !b.episode) b.episode = list[i].episode; if (list[i].used) b.used = true; if (list[i].keyart) b.keyart = true; if (list[i].people != null) b.people = Math.max(b.people ?? -1, list[i].people); b.light ??= list[i].light; }
     b.maxW = Math.max(...idx.map(i => list[i].w || 0));
     b.groupVotes = idx.reduce((n, i) => n + (list[i].votes || 0), 0);
     const ownVotes = b.groupVotes;
@@ -868,7 +878,7 @@ function mergeDups(list, g, ov, cur) {
   }
   const anyFree = out.some(([, b]) => b.lang === null && !b.seasons);
   return out.sort(([xi, x], [yi, y]) => ((x.lang === null ? 0 : 1) - (y.lang === null ? 0 : 1))
-    || (tierB(x) - tierB(y)) || (valB(y) - valB(x)) || ((y.maxW ?? y.w ?? 0) - (x.maxW ?? x.w ?? 0)) || (xi - yi)).map(x => x[1]);
+    || (tierB(x) - tierB(y)) || (light.last(x.light) - light.last(y.light)) || (valB(y) - valB(x)) || ((y.maxW ?? y.w ?? 0) - (x.maxW ?? x.w ?? 0)) || (xi - yi)).map(x => x[1]);
 }
 async function dupGroupsOf(paths, waitMs = 0) {
   const key = paths.join('|');
@@ -1129,7 +1139,9 @@ async function fillSeasons(seriesId) {
     const c = (await seasonCandidates(se.id)).filter(x => !x.usedBy && !taken.has(x.url));
     // A backdrop tagged for exactly this season; otherwise a different textless image per season (Fanart first)
     const same = await sameAsSeries(seriesId, c, fallbackUsed);
-    const generic = c.filter(x => (x.group === 'fanart' && x.label === 'Alla säsonger' || x.group === 'series') && !x.lang && !same.has(x.url));
+    let generic = c.filter(x => (x.group === 'fanart' && x.label === 'Alla säsonger' || x.group === 'series') && !x.lang && !same.has(x.url));
+    const li = await light.of(generic.map(smallOf)), liked = generic.filter(x => !light.last(li[smallOf(x)]));
+    if (liked.length) generic = liked;
     const bestMatch = c.filter(x => x.match).sort((a, b) => ((a.lang ? 1 : 0) - (b.lang ? 1 : 0)) || (b.match - a.match))[0];
     const strong = bestMatch || c.find(x => x.group === 'season' && !x.lang) || c.find(x => x.group === 'season');
     const special = !/^(season|säsong|series|serie|staffel|saison|temporada|sæson|sesong)\s*\d+$/i.test(String(se.name || '').trim());
@@ -1503,6 +1515,8 @@ http.createServer(async (req, res) => {
     if (p === '/api/masks' && req.method === 'GET') return send(res, 200, masks?.status() || {});
     if (p === '/api/thumbs' && req.method === 'GET') return send(res, 200, thumbs.status());
     if (p === '/api/thumbs/settings' && req.method === 'POST') return send(res, 200, thumbs.change(await readBody(req)));
+    if (p === '/api/backdrops/settings' && req.method === 'GET') return send(res, 200, light.settings());
+    if (p === '/api/backdrops/settings' && req.method === 'POST') return send(res, 200, await light.change(await readBody(req)));
     if (p === '/api/logos' && req.method === 'GET') return send(res, 200, logos.list());
     if (p === '/api/logos/run' && req.method === 'POST') { logos.run(); return send(res, 202, { started: true }); }
     if (p === '/api/logos/stop' && req.method === 'POST') { logos.stop(); return send(res, 202, { stopped: true }); }
@@ -1561,7 +1575,7 @@ http.createServer(async (req, res) => {
           .then(r => r ? (r.v ?? fb) : (pending.push(name), fb)).catch(() => fb);
         const isS = it.type === 'Series', bps = d.backdrops || [];
         const one = isS ? await singleSeason(it).catch(() => false) : false;
-        const [dg, ep, ppl, ka, usedP, sp, tg] = await Promise.all([
+        const [dg, ep, ppl, ka, usedP, sp, tg, li] = await Promise.all([
           within('dubbletter', dupGroupsOf(bps.map(b => b.file_path)), null),
           isS ? within('avsnitt', episodesFor(it), {}) : {},
           within('personer', peopleOf(bps.filter(b => b.iso_639_1 === null).map(b => b.file_path).slice(0, 80)), {}),
@@ -1569,6 +1583,7 @@ http.createServer(async (req, res) => {
           isS ? usedPathsFor(it).catch(() => new Set()) : new Set(),
           isS ? within('säsonger', seasonalFor(it), {}) : {},
           within('text', guessTextless(bps.filter(b => b.iso_639_1 !== null && !b.provider).map(b => b.file_path).slice(0, 40)), new Set()),
+          within('ljusstyrka', lightOf(bps.map(b => b.file_path)), {}),
         ]);
         const count = jfb.length;
         const st = load(STATE)[it.id];
@@ -1583,7 +1598,7 @@ http.createServer(async (req, res) => {
           taken: !!load(DONEF)[it.id],
           pending,
           backdrops: (d.backdrops || []).sort((a, b) => ((a.iso_639_1 === null ? 0 : 1) - (b.iso_639_1 === null ? 0 : 1)) || ((sp[a.file_path] ? 1 : 0) - (sp[b.file_path] ? 1 : 0)) || rank(a, b))
-            .map(b => ({ path: b.file_path, provider: b.provider || null, thumb: b.thumb || null, lang: tg.has(b.file_path) ? null : b.iso_639_1, textGuess: tg.has(b.file_path) || undefined, oneSeason: one || undefined, votes: b.vote_count, avg: b.vote_average, w: b.width, h: b.height, seasons: sp[b.file_path] || null, episode: ep[b.file_path] || null, used: usedP.has(b.file_path), people: ppl[b.file_path] ?? null, keyart: !!ka[b.file_path] }))
+            .map(b => ({ path: b.file_path, provider: b.provider || null, thumb: b.thumb || null, lang: tg.has(b.file_path) ? null : b.iso_639_1, textGuess: tg.has(b.file_path) || undefined, oneSeason: one || undefined, votes: b.vote_count, avg: b.vote_average, w: b.width, h: b.height, seasons: sp[b.file_path] || null, episode: ep[b.file_path] || null, used: usedP.has(b.file_path), people: ppl[b.file_path] ?? null, light: li[b.file_path] ?? null, keyart: !!ka[b.file_path] }))
             .reduce((acc, b, i, all) => (i === 0 ? mergeDups(all, dg, overrideFor(it, load(OVRF)), Array.isArray(st) ? st : []) : acc), []),
         });
       }

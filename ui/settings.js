@@ -1,7 +1,12 @@
-// Inställningar: hur logotyperna väljs och om thumbs ska göras. Adressen och nyckeln till tjänsten finns på pluginens egen sida i Jellyfin
+// Inställningar: hur backdrops och logotyperna väljs och om thumbs ska göras. Adressen och nyckeln till tjänsten finns på pluginens egen sida i Jellyfin
 function settingsPage(view) {
   const form = el('form', 'settings'); let gone = false;
   form.innerHTML = `
+    <h2>Backdrops</h2>
+    <div class="box">
+      <label><span>Ljusstyrka<small>Bilder som inte passar hamnar sist bland förslagen. Backdrops som redan är valda byts inte.</small></span>
+        <select name="light"><option value="dark">Hellre mörka</option><option value="none">Ingen preferens</option><option value="bright">Hellre ljusa</option></select></label>
+    </div>
     <h2>Logotyper</h2>
     <div class="box">
       <label><span>Färg<small>Gäller huvudlogotypen. De två för mörk och ljus bakgrund är alltid enfärgade.</small></span><select name="colour"><option value="few">Hellre med få färger</option><option value="none">Ingen preferens</option><option value="mono">Hellre enfärgade</option></select></label>
@@ -25,6 +30,11 @@ function settingsPage(view) {
   form.onsubmit = e => e.preventDefault();
   form.onchange = async e => {
     try {
+      if (e.target === form.light) {
+        const r = await post('api/backdrops/settings', { light: form.light.value });
+        form.light.value = r.light; prepPictures.clear();
+        toast(r.ready ? 'Sparat, förslagen är uppdaterade' : 'Sparat, men media-image-matcher svarar inte eller behöver uppdateras'); return;
+      }
       if (e.target === form.thumbs || e.target === form.thumbBackdrop) { fillThumbs(await post('api/thumbs/settings', { mode: form.thumbs.value, backdrop: form.thumbBackdrop.value })); toast('Sparat, gäller från nästa skanning'); return; }
       const r = await post('api/logos/settings', { colour: form.colour.value, shape: form.shape.value, minWidth: form.minWidth.valueAsNumber || 0, minHeight: form.minHeight.valueAsNumber || 0 });
       if (r.settings || r.shape) fill(r.settings || r);
@@ -32,6 +42,7 @@ function settingsPage(view) {
     } catch (e) { failed(e); }
   };
   api('api/logos').then(r => { if (!gone) fill(r.settings); }).catch(failed);
+  api('api/backdrops/settings').then(r => { if (!gone) form.light.value = r.light; }).catch(failed);
   api('api/thumbs').then(r => { if (!gone) fillThumbs(r); }).catch(failed);
   return { tab: 'settings', leave() { gone = true; } };
 }

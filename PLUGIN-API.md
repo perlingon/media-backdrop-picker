@@ -154,6 +154,13 @@ på grupperna `movie`, `animated-movie`, `series`, `animated-series`, `season` o
 säsonger och avsnitt) eller `null`. `GET /api/samples/:id/:type?tag=` är bilden i original, med `w=200` en liten. Logotypen hämtas
 med `logo.id`, typen `Logo` och `logo.tag`.
 
+## Önskad ljusstyrka
+
+`GET` och `POST /api/backdrops/settings` – `{ "light": "none" | "dark" | "bright" }`, `none` från början. Med `dark` hamnar ljusa bilder
+efter de andra, med `bright` mycket mörka. Ingen bild väljs bort, och en egen vald bild, avsnittsbilder och säsongsbilder behandlas som förut.
+Gäller nya val; det som redan är valt byts inte. Svaret på `POST` har också `ready`: `false` om media-image-matcher saknar
+`POST /light`, och då påverkas ordningen inte. Gränserna kan ändras med `LIGHT_MAX` (0.65) och `LIGHT_MIN` (0.25), där 0 är svart och 1 vitt.
+
 ## Logotyper (`/api/logos`)
 
 Förslag på titellogotyper. Sökningen skriver inget till mediaservern, det gör bara `take` och `undo` nedan. Kräver `POST /logo`,
