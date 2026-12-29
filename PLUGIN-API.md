@@ -162,6 +162,9 @@ efter de andra, med `bright` mycket mörka. Ingen bild väljs bort, och en egen 
 Gäller nya val; det som redan är valt byts inte. Svaret på `POST` har också `ready`: `false` om media-image-matcher saknar
 `POST /light`, och då påverkas ordningen inte. Gränserna kan ändras med `LIGHT_MAX` (0.65) och `LIGHT_MIN` (0.25), där 0 är svart och 1 vitt.
 
+Bilder med en ljus ram av en enda färg, som på en affisch, hamnar alltid allra sist, även med `none`. Mörka ramar påverkar inte ordningen.
+Gränsen kan ändras med `FRAME_MIN` (0.8). Kräver att media-image-matcher svarar med `frame` i `POST /light`.
+
 ## Logotyper (`/api/logos`)
 
 Förslag på titellogotyper. Sökningen skriver inget till mediaservern, det gör bara `take` och `undo` nedan. Kräver `POST /logo`,

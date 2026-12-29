@@ -253,7 +253,7 @@ async function setFirst(it, ov) {
 
 // ---------- Önskad ljusstyrka (light.js) ----------
 const light = require('./light').createLight({ matcher: process.env.MATCHER_URL || 'http://192.168.50.202:3011', dir: DIR });
-/** { path: ljushet } för TMDB-sökvägar och URL:er */
+/** { path: mätningen från light.js } för TMDB-sökvägar och URL:er */
 async function lightOf(paths) {
   const got = await light.of(paths.map(p => tmdbImg(p, 'w300')));
   return Object.fromEntries(paths.map(p => [p, got[tmdbImg(p, 'w300')]]).filter(([, v]) => v != null));
